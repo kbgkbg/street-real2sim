@@ -1,0 +1,16 @@
+# base: Livox-SDK/livox_ros_driver2 21445540f0d100dc86a7e6df312dd70bbdb4afdf
+diff --git a/config/MID360s_config.json b/config/MID360s_config.json
+index 455f740..ce82687 100644
+--- a/config/MID360s_config.json
++++ b/config/MID360s_config.json
+@@ -23,8 +23,8 @@
+   },
+   "lidar_configs" : [
+     {
+-      "ip" : "192.168.1.12",
+-      "pcl_data_type" : 1,
++      "ip" : "192.168.1.142",
++      "pcl_data_type" : 2,
+       "pattern_mode" : 0,
+       "extrinsic_parameter" : {
+         "roll": 0.0,

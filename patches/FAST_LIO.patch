@@ -1,0 +1,96 @@
+# base: hku-mars/FAST_LIO cc3c9e8b1469b33b8072764d6db2348ed6dc597f
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index be3040b..51d08a5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,17 +5,17 @@ if(NOT CMAKE_BUILD_TYPE)
+   set(CMAKE_BUILD_TYPE Release)
+ endif()
+ 
+-ADD_COMPILE_OPTIONS(-std=c++14)
+-ADD_COMPILE_OPTIONS(-std=c++14)
+-set(CMAKE_CXX_FLAGS "-std=c++14 -O3")
++ADD_COMPILE_OPTIONS(-std=c++17)
++ADD_COMPILE_OPTIONS(-std=c++17)
++set(CMAKE_CXX_FLAGS "-std=c++17 -O3")
+ 
+ add_definitions(-DROOT_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/\")
+ 
+ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fexceptions")
+-set(CMAKE_CXX_STANDARD 14)
++set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_CXX_EXTENSIONS OFF)
+-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++14 -pthread -std=c++0x -std=c++14 -fexceptions")
++set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -pthread -std=c++17 -fexceptions")
+ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+ 
+ message("Current CPU archtecture: ${CMAKE_SYSTEM_PROCESSOR}")
+diff --git a/config/mid360.yaml b/config/mid360.yaml
+index b940253..676f63d 100644
+--- a/config/mid360.yaml
++++ b/config/mid360.yaml
+@@ -3,11 +3,11 @@
+         feature_extract_enable: false
+         point_filter_num: 3
+         max_iteration: 3
+-        filter_size_surf: 0.5
+-        filter_size_map: 0.5
++        filter_size_surf: 0.2
++        filter_size_map: 0.2
+         cube_side_length: 1000.0
+         runtime_pos_log_enable: false
+-        map_file_path: "./test.pcd"
++        map_file_path: "/home/neil/livox_ws/maps/map.pcd"
+ 
+         common:
+             lid_topic:  "/livox/lidar"
+diff --git a/rviz/fastlio.rviz b/rviz/fastlio.rviz
+index d907d25..a232e56 100644
+--- a/rviz/fastlio.rviz
++++ b/rviz/fastlio.rviz
+@@ -67,7 +67,7 @@ Visualization Manager:
+           Value: true
+         Value: true
+       Enabled: true
+-      Keep: 100
++      Keep: 1
+       Name: Odometry
+       Position Tolerance: 0.10000000149011612
+       Shape:
+@@ -137,9 +137,9 @@ Visualization Manager:
+       Name: CloudRegistered
+       Position Transformer: XYZ
+       Selectable: true
+-      Size (Pixels): 3
++      Size (Pixels): 2
+       Size (m): 0.05000000074505806
+-      Style: Flat Squares
++      Style: Points
+       Topic:
+         Depth: 5
+         Durability Policy: Volatile
+@@ -171,9 +171,9 @@ Visualization Manager:
+       Name: CloudEffected
+       Position Transformer: XYZ
+       Selectable: true
+-      Size (Pixels): 3
++      Size (Pixels): 2
+       Size (m): 0.10000000149011612
+-      Style: Flat Squares
++      Style: Points
+       Topic:
+         Depth: 5
+         Durability Policy: Volatile
+@@ -205,9 +205,9 @@ Visualization Manager:
+       Name: CloudMap
+       Position Transformer: XYZ
+       Selectable: true
+-      Size (Pixels): 3
++      Size (Pixels): 2
+       Size (m): 0.05000000074505806
+-      Style: Flat Squares
++      Style: Points
+       Topic:
+         Depth: 5
+         Durability Policy: Volatile

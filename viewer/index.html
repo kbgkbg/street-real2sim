@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>현장 맵</title>
+<style>
+  :root { --bg: #101317; --fg: #e8ecf1; --dim: #8b96a3; --bad: #ff6b6b; --ok: #5fd38d; --btn: rgba(255,255,255,0.10); --btn-on: rgba(95,211,141,0.25); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; -webkit-user-select: none; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  #hud { position: fixed; top: env(safe-area-inset-top, 0); left: 0; right: 0; padding: 8px 12px;
+    background: linear-gradient(rgba(16,19,23,0.85), rgba(16,19,23,0)); pointer-events: none; }
+  #status { font-weight: 600; }
+  #status.bad { color: var(--bad); }
+  #status.ok { color: var(--ok); }
+  #detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #bar { position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0); display: flex; gap: 8px;
+    justify-content: center; padding: 10px 12px 14px; }
+  button { appearance: none; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--btn); color: var(--fg);
+    font: inherit; font-weight: 600; min-height: 44px; }
+  #dlg { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #dlg.show { display: flex; }
+  #dlg .box { background: #1c2128; color: var(--fg); border-radius: 14px; padding: 18px; max-width: 420px; margin: 16px; line-height: 1.5; white-space: pre-line; }
+  #dlg .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+  #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: #7a2a2a; color: #fff; padding: 10px 14px; border-radius: 10px; display: none; z-index: 11; max-width: 90%; }
+  button.on { background: var(--btn-on); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dlg"><div class="box"><div id="dlg-msg"></div><div class="row"><button id="dlg-no">취소</button><button id="dlg-yes" style="background:#2a5a7a;color:#fff">확인</button></div></div></div>
+<div id="toast"></div>
+<div id="hud"><div id="status">연결 중…</div><div id="detail">&nbsp;</div></div>
+<div id="bar">
+  <button id="follow" class="on">따라가기</button>
+  <button id="top">위에서</button>
+  <button id="reset">시점 초기화</button>
+  <button id="resume" style="background:#2a5a7a;color:#fff">이어 찍기</button>
+  <button id="newmap" style="background:#7a2a2a;color:#fff">새 맵</button>
+</div>
+<script>
+let gravityPending = false, diverged = false, resetting = false, relocStatus = null;
+'use strict';
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { antialias: false });
+const $status = document.getElementById('status'), $detail = document.getElementById('detail');
+
+// ---------- 셰이더 ----------
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+// 맵 점: int16 복셀 인덱스 -> 복셀 중심. 높이로 색칠, 멀수록 작게
+const mapProg = program(`
+  attribute vec3 aIdx;
+  uniform mat4 uMVP; uniform float uRes; uniform vec2 uZ; uniform float uScale;
+  varying vec3 vColor;
+  vec3 ramp(float t) {
+    return clamp(vec3(1.5 - abs(4.0 * t - 3.0), 1.5 - abs(4.0 * t - 2.0), 1.5 - abs(4.0 * t - 1.0)), 0.0, 1.0);
+  }
+  void main() {
+    vec3 p = (aIdx + 0.5) * uRes;
+    gl_Position = uMVP * vec4(p, 1.0);
+    gl_PointSize = clamp(uScale / max(gl_Position.w, 0.05), 1.0, 12.0);
+    vColor = ramp(clamp((p.z - uZ.x) / (uZ.y - uZ.x), 0.0, 1.0)) * 0.85 + 0.1;
+  }`, `
+  precision mediump float; varying vec3 vColor;
+  void main() { gl_FragColor = vec4(vColor, 1.0); }`);
+// 경로, 현재 위치
+const lineProg = program(`
+  attribute vec3 aPos; uniform mat4 uMVP; uniform float uSize;
+  void main() { gl_Position = uMVP * vec4(aPos, 1.0); gl_PointSize = uSize; }`, `
+  precision mediump float; uniform vec4 uColor;
+  void main() { gl_FragColor = uColor; }`);
+const loc = (p, n) => gl.getUniformLocation(p, n);
+
+// ---------- 데이터 ----------
+const map = { buf: gl.createBuffer(), cpu: new Int16Array(3 << 18), count: 0, version: 0, res: 0.15, total: 0 };
+gl.bindBuffer(gl.ARRAY_BUFFER, map.buf);
+gl.bufferData(gl.ARRAY_BUFFER, map.cpu.byteLength, gl.DYNAMIC_DRAW);
+function appendMap(arr) {
+  const need = (map.count * 3) + arr.length;
+  gl.bindBuffer(gl.ARRAY_BUFFER, map.buf);
+  if (need > map.cpu.length) {
+    let cap = map.cpu.length;
+    while (cap < need) cap *= 2;
+    const grown = new Int16Array(cap);
+    grown.set(map.cpu.subarray(0, map.count * 3));
+    map.cpu = grown;
+    gl.bufferData(gl.ARRAY_BUFFER, map.cpu.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, map.cpu.subarray(0, map.count * 3));
+  }
+  map.cpu.set(arr, map.count * 3);
+  gl.bufferSubData(gl.ARRAY_BUFFER, map.count * 6, arr);
+  map.count += arr.length / 3;
+}
+const path = { buf: gl.createBuffer(), pts: [], dirty: false };
+const marker = { buf: gl.createBuffer() };
+let pose = null;          // [x,y,z,qx,qy,qz,qw]
+let lastMapOk = 0, lastScanAge = null, lastNew = 0, connected = false, everConnected = false;
+
+// ---------- 카메라 ----------
+const cam = { yaw: -Math.PI / 2, pitch: 0.9, dist: 25, target: [0, 0, 0], follow: true, fov: 55 * Math.PI / 180 };
+function resetView() { cam.yaw = -Math.PI / 2; cam.pitch = 0.9; cam.dist = 25; setFollow(true); }
+function setFollow(on) { cam.follow = on; document.getElementById('follow').classList.toggle('on', on); }
+function perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
+}
+function lookAt(e, t, u) {
+  let z = [e[0] - t[0], e[1] - t[1], e[2] - t[2]]; z = norm(z);
+  let x = norm(cross(u, z)); const y = cross(z, x);
+  return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+    -dot(x, e), -dot(y, e), -dot(z, e), 1];
+}
+function mul(a, b) {
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s;
+  }
+  return o;
+}
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+// ---------- 터치/마우스 ----------
+const pointers = new Map();
+let pinch = null;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY, e.button, e.shiftKey]); pinch = null; });
+canvas.addEventListener('pointerup', e => { pointers.delete(e.pointerId); pinch = null; });
+canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); pinch = null; });
+canvas.addEventListener('pointermove', e => {
+  const prev = pointers.get(e.pointerId);
+  if (!prev) return;
+  const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+  pointers.set(e.pointerId, [e.clientX, e.clientY, prev[2], e.shiftKey]);
+  if (pointers.size === 1) {
+    if (prev[2] === 2 || e.shiftKey) pan(dx, dy);
+    else { cam.yaw -= dx * 0.008; cam.pitch = Math.min(1.55, Math.max(-0.2, cam.pitch + dy * 0.008)); }
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    if (pinch) { cam.dist = Math.min(500, Math.max(1, cam.dist * pinch.d / d)); pan(mx - pinch.mx, my - pinch.my); }
+    pinch = { d, mx, my };
+  }
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(500, Math.max(1, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+function pan(dx, dy) {
+  if (dx === 0 && dy === 0) return;
+  setFollow(false);
+  const s = cam.dist * 0.0025, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  // 화면 오른쪽 = (-sin, cos), 화면 위쪽 = 바닥 위 시선 방향 (-cos, -sin)
+  cam.target[0] += (dx * sy - dy * cy) * s;
+  cam.target[1] += (-dx * cy - dy * sy) * s;
+}
+document.getElementById('follow').onclick = () => setFollow(!cam.follow);
+document.getElementById('top').onclick = () => { cam.pitch = 1.55; };
+document.getElementById('reset').onclick = resetView;
+// 앱의 웹 화면(WKWebView)은 confirm/alert 창을 띄우지 않아서(바로 취소됨) 페이지 안에서 직접 묻는다
+function ask(msg) {
+  const d = document.getElementById('dlg');
+  document.getElementById('dlg-msg').textContent = msg;
+  d.classList.add('show');
+  return new Promise(res => {
+    const done = v => { d.classList.remove('show'); res(v); };
+    document.getElementById('dlg-yes').onclick = () => done(true);
+    document.getElementById('dlg-no').onclick = () => done(false);
+  });
+}
+function notify(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(notify.timer); notify.timer = setTimeout(() => { t.style.display = 'none'; }, 5000);
+}
+document.getElementById('resume').onclick = async () => {
+  if (!await ask('이어 찍기: 튀기 직전까지의 맵을 남기고 SLAM 을 다시 시작해서, 기존 맵에서 지금 위치를 찾습니다.\n먼저 이미 잘 찍힌 곳(맵에 보이는 곳)으로 가서 누르세요. 1~2초 가만히 있다가 천천히 둘러보면 됩니다.')) return;
+  try {
+    const r = await fetch('resume', { method: 'POST' });
+    if (!r.ok) notify(await r.text());
+  } catch (e) { notify('맵 서버에 연결할 수 없음'); }
+};
+document.getElementById('newmap').onclick = async () => {
+  if (!await ask('지금 맵을 저장하고 SLAM 을 처음부터 다시 시작할까요?\n라이다를 1~2초 가만히 들고 있다가 움직이세요.')) return;
+  try {
+    const r = await fetch('reset', { method: 'POST' });
+    if (!r.ok) notify(await r.text());
+  } catch (e) { notify('맵 서버에 연결할 수 없음'); }
+};
+
+// 뷰어 파일이 바뀌면 저절로 새로고침 (앱 웹 화면이 옛 페이지를 붙잡고 있지 않게)
+(async () => {
+  let first = null;
+  for (;;) {
+    try {
+      const t = await (await fetch('index.html', { cache: 'no-store' })).text();
+      if (first === null) first = t;
+      else if (t !== first && !document.getElementById('dlg').classList.contains('show')) location.reload();
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 10000));
+  }
+})();
+
+// ---------- 서버 폴링 ----------
+async function poll() {
+  for (;;) {
+    const t0 = performance.now();
+    try {
+      const r = await fetch(`map?since=${map.version}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const buf = await r.arrayBuffer();
+      const version = +r.headers.get('X-Map-Version');
+      const epoch = r.headers.get('X-Map-Epoch');
+      if (epoch !== map.epoch) {                                // 새 맵이거나 서버가 다시 시작됨: 처음부터 받는다
+        const first = map.epoch === undefined;
+        map.epoch = epoch; map.count = 0; path.pts = []; path.dirty = true;
+        if (!first || map.version) { map.version = 0; continue; }
+      }
+      map.res = +r.headers.get('X-Map-Res') || map.res;
+      map.total = +r.headers.get('X-Map-Total') || 0;
+      if (buf.byteLength) appendMap(new Int16Array(buf));
+      map.version = version;
+      const s = await (await fetch(`state?path_since=${path.pts.length}`, { cache: 'no-store' })).json();
+      if (s.path_len < path.pts.length) path.pts = [];
+      for (const p of s.path) path.pts.push(p);
+      if (s.path.length) path.dirty = true;
+      pose = s.pose; relocStatus = s.reloc_status; diverged = s.diverged; resetting = s.resetting; gravityPending = s.gravity_tilt_deg === null; lastScanAge = s.scan_age; lastNew = s.new_voxels_last_scan;
+      lastMapOk = performance.now(); connected = everConnected = true;
+    } catch (err) {
+      connected = false;
+    }
+    await new Promise(res => setTimeout(res, Math.max(0, 700 - (performance.now() - t0))));
+  }
+}
+
+// ---------- 그리기 ----------
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+}
+function frame() {
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.063, 0.075, 0.09, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  if (cam.follow && pose) for (let i = 0; i < 3; i++) cam.target[i] += (pose[i] - cam.target[i]) * 0.2;
+  const cp = Math.cos(cam.pitch), t = cam.target;
+  const eye = [t[0] + cam.dist * cp * Math.cos(cam.yaw), t[1] + cam.dist * cp * Math.sin(cam.yaw), t[2] + cam.dist * Math.sin(cam.pitch)];
+  const up = cam.pitch > 1.5 ? [-Math.cos(cam.yaw), -Math.sin(cam.yaw), 0] : [0, 0, 1];
+  const mvp = mul(perspective(cam.fov, canvas.width / canvas.height, 0.1, 2000), lookAt(eye, t, up));
+
+  if (map.count) {
+    gl.useProgram(mapProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, map.buf);
+    const a = gl.getAttribLocation(mapProg, 'aIdx');
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a, 3, gl.SHORT, false, 6, 0);
+    gl.uniformMatrix4fv(loc(mapProg, 'uMVP'), false, mvp);
+    gl.uniform1f(loc(mapProg, 'uRes'), map.res);
+    const z0 = pose ? pose[2] : 0;
+    gl.uniform2f(loc(mapProg, 'uZ'), z0 - 1.5, z0 + 2.5);
+    // 복셀 한 칸 크기만큼의 점 (화면 픽셀)
+    gl.uniform1f(loc(mapProg, 'uScale'), map.res * 1.3 * (canvas.height / 2) / Math.tan(cam.fov / 2));
+    gl.drawArrays(gl.POINTS, 0, map.count);
+  }
+
+  gl.useProgram(lineProg);
+  const aPos = gl.getAttribLocation(lineProg, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.uniformMatrix4fv(loc(lineProg, 'uMVP'), false, mvp);
+  if (path.pts.length > 1) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, path.buf);
+    if (path.dirty) { gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(path.pts.flat()), gl.DYNAMIC_DRAW); path.dirty = false; }
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.uniform4f(loc(lineProg, 'uColor'), 1, 1, 1, 0.9);
+    gl.drawArrays(gl.LINE_STRIP, 0, path.pts.length);
+  }
+  if (pose) {
+    // 현재 위치 점 + 진행 방향 (몸체 x축) 1.5 m
+    const [x, y, z, qx, qy, qz, qw] = pose;
+    const fx = 1 - 2 * (qy * qy + qz * qz), fy = 2 * (qx * qy + qw * qz), fz = 2 * (qx * qz - qw * qy);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindBuffer(gl.ARRAY_BUFFER, marker.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x, y, z, x + fx * 1.5, y + fy * 1.5, z + fz * 1.5]), gl.DYNAMIC_DRAW);
+    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.uniform4f(loc(lineProg, 'uColor'), 1, 0.3, 0.3, 1);
+    gl.drawArrays(gl.LINES, 0, 2);
+    gl.uniform1f(loc(lineProg, 'uSize'), 14 * (window.devicePixelRatio || 1));
+    gl.drawArrays(gl.POINTS, 0, 1);
+  }
+
+  const age = lastMapOk ? (performance.now() - lastMapOk) / 1000 : null;
+  if (!everConnected) { $status.textContent = '맵 서버 연결 중…'; $status.className = ''; }
+  else if (!connected || age > 3) { $status.textContent = '맵 서버 응답 없음'; $status.className = 'bad'; }
+  else if (resetting) { $status.textContent = '새 맵 준비 중… 가만히 들고 계세요'; $status.className = ''; }
+  else if (relocStatus && !relocStatus.startsWith('위치 찾음')) { $status.textContent = relocStatus; $status.className = ''; }
+  else if (diverged) { $status.textContent = 'SLAM 발산! 잘 찍힌 곳으로 가서 → 이어 찍기'; $status.className = 'bad'; }
+  else if (gravityPending && lastScanAge === null) { $status.textContent = '중력 방향 재는 중… (3초)'; $status.className = ''; }
+  else if (lastScanAge === null || lastScanAge > 2) { $status.textContent = 'SLAM 출력 없음 (라이다/드라이버 확인)'; $status.className = 'bad'; }
+  else { $status.textContent = '매핑 중'; $status.className = 'ok'; }
+  $detail.textContent = `맵 ${map.count.toLocaleString()}점 · 새 복셀 ${lastNew}/스캔 · 경로 ${path.pts.length * 0.2 | 0}m · `
+    + `스캔 ${lastScanAge === null ? '-' : lastScanAge.toFixed(1) + '초 전'} · 화면 ${age === null ? '-' : age.toFixed(1) + '초 전'}`;
+  requestAnimationFrame(frame);
+}
+poll();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

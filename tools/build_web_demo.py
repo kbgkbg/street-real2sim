@@ -66,6 +66,20 @@ def main():
     rel = full[:, 2] - ground.reshape(-1)[key]
     obs_pts = (rel > 0.25) & (rel < 1.6)
     obs = np.bincount(key[obs_pts], minlength=W * H).reshape(H, W) >= 3
+    # 칸마다 가장 높이 솟은 점 (바닥 기준, 3 m 까지). 도로 위에서 낮게 튀어나온 것(턱, 바닥 잡음)을 깎는 데 씀
+    hmax = np.full(W * H, -1.0)
+    up = np.isfinite(rel) & (rel < 3.0)
+    np.maximum.at(hmax, key[up], rel[up])
+    hmax = hmax.reshape(H, W)
+    # 도로 = 걸은 길 5 m 안
+    pj0 = np.floor((T[:, 1:3] - lo) / c).astype(int)
+    pth = np.zeros((H, W), bool)
+    okp = (pj0[:, 0] >= 0) & (pj0[:, 1] >= 0) & (pj0[:, 0] < W) & (pj0[:, 1] < H)
+    pth[pj0[okp, 1], pj0[okp, 0]] = True
+    road = ndimage.distance_transform_edt(~pth) * c < 5.0
+    low = road & obs & (hmax < 1.0)
+    print(f'도로 위 낮은 장애물 깎음 {low.sum():,} 칸 (1.0 m 넘게 솟은 차 · 기둥 · 벽만 남김)')
+    obs &= ~low
     # 3DGS 도 장애물에 넣는다: 라이다가 못 본 것(정면 사각에만 있던 차 등)을 사진으로 만든 가우시안이 메운다
     import glob
     sp = sorted(glob.glob(os.path.join(args.out, 'part_*.splat')))
@@ -83,6 +97,10 @@ def main():
         grel = gp[:, 2] - ground.reshape(-1)[gkey]
         gobs = np.bincount(gkey[(grel > 0.4) & (grel < 1.5)], minlength=W * H).reshape(H, W) >= 15
         gobs = ndimage.binary_opening(gobs)                  # 바닥에 뜬 가우시안 점 몇 개(floater)는 빼고 덩어리만
+        # 도로 위에서는 차만 한 덩어리(0.2 m 칸 20개 이상)만 남김 (바닥에 뜬 가우시안 얼룩 제외)
+        glab, _ = ndimage.label(gobs)
+        gsize = np.bincount(glab.ravel()); gsize[0] = 0
+        gobs &= ~(road & (gsize[glab] < 20))
         print(f'3DGS 장애물 칸 {gobs.sum():,} (그중 라이다에 없던 칸 {(gobs & ~obs).sum():,})')
         obs |= gobs
     obs = ndimage.binary_closing(obs, iterations=1)

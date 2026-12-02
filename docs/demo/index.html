@@ -110,13 +110,13 @@ addEventListener('blur', () => { keys.clear(); for (const s of $('keys').childre
 const cam = { orbit: 0, pitch: 0.3, dist: 5.5, top: false };
 let drag = null;
 const cv = renderer.domElement;
-cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
 cv.addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (!drag || e.pointerId !== drag.id) return;
   cam.orbit -= (e.clientX - drag.x) * 0.006; cam.pitch = Math.min(1.4, Math.max(0.05, cam.pitch + (e.clientY - drag.y) * 0.004));
-  drag = { x: e.clientX, y: e.clientY };
+  drag = { x: e.clientX, y: e.clientY, id: drag.id };
 });
-cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) drag = null; });
 cv.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(40, Math.max(2, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
 
 const stick = $('stick'), knob = stick.firstElementChild, joy = { x: 0, y: 0 };
@@ -125,9 +125,11 @@ function joyMove(e) {
   const m = Math.hypot(dx, dy); if (m > 40) { dx *= 40 / m; dy *= 40 / m; }
   joy.x = dx / 40; joy.y = -dy / 40; knob.style.left = 32 + dx + 'px'; knob.style.top = 32 + dy + 'px';
 }
-stick.addEventListener('pointerdown', e => { stick.setPointerCapture(e.pointerId); joyMove(e); });
-stick.addEventListener('pointermove', e => { if (stick.hasPointerCapture(e.pointerId)) joyMove(e); });
-stick.addEventListener('pointerup', () => { joy.x = joy.y = 0; knob.style.left = knob.style.top = '32px'; });
+let joyId = null;   // 조이스틱을 잡은 손가락
+stick.addEventListener('pointerdown', e => { e.preventDefault(); joyId = e.pointerId; try { stick.setPointerCapture(e.pointerId); } catch (_) {} joyMove(e); });
+addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; joy.x = joy.y = 0; knob.style.left = knob.style.top = '32px'; };
+addEventListener('pointerup', joyEnd); addEventListener('pointercancel', joyEnd);
 
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 

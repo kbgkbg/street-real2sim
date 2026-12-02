@@ -66,6 +66,24 @@ def main():
     rel = full[:, 2] - ground.reshape(-1)[key]
     obs_pts = (rel > 0.25) & (rel < 1.6)
     obs = np.bincount(key[obs_pts], minlength=W * H).reshape(H, W) >= 3
+    # 3DGS 도 장애물에 넣는다: 라이다가 못 본 것(정면 사각에만 있던 차 등)을 사진으로 만든 가우시안이 메운다
+    import glob
+    sp = sorted(glob.glob(os.path.join(args.out, 'part_*.splat')))
+    if sp:
+        rec = np.concatenate([np.fromfile(f, dtype=[('p', '<f4', 3), ('s', '<f4', 3), ('c', 'u1', 4), ('r', 'u1', 4)]) for f in sp])
+        gp = rec['p'].astype(np.float64) + center
+        solid = (rec['c'][:, 3] >= 150) & (rec['s'].max(1) < 0.3)
+        gp = gp[solid]
+        dg, _ = cKDTree(T[::5, 1:3]).query(gp[:, :2])
+        gp = gp[dg > 0.6]                                   # 걸은 길 바로 위는 비워 둠
+        gij = np.floor((gp[:, :2] - lo) / c).astype(int)
+        inb = (gij[:, 0] >= 0) & (gij[:, 1] >= 0) & (gij[:, 0] < W) & (gij[:, 1] < H)
+        gp, gij = gp[inb], gij[inb]
+        gkey = gij[:, 1] * W + gij[:, 0]
+        grel = gp[:, 2] - ground.reshape(-1)[gkey]
+        gobs = np.bincount(gkey[(grel > 0.3) & (grel < 1.5)], minlength=W * H).reshape(H, W) >= 8
+        print(f'3DGS 장애물 칸 {gobs.sum():,} (그중 라이다에 없던 칸 {(gobs & ~obs).sum():,})')
+        obs |= gobs
     obs = ndimage.binary_closing(obs, iterations=1)
     # 바닥 구멍(점이 없는 칸)은 1 m 안 이웃 바닥으로 채움
     known = np.isfinite(ground)
@@ -102,7 +120,10 @@ def main():
         'path': np.round(T[::20, 1:3] - center[:2], 2).tolist(),
         'source': 'GLIM 맵 (2026-12-02 낮, 골목 두 바퀴)',
     }
-    json.dump(meta, open(os.path.join(args.out, 'meta.json'), 'w'))
+    old = os.path.join(args.out, 'meta.json')
+    if os.path.exists(old) and 'splats' in json.load(open(old)):
+        meta['splats'] = json.load(open(old))['splats']       # export_web_splat.py 가 넣은 3DGS 목록은 유지
+    json.dump(meta, open(old, 'w'))
     print(f'점 {len(q):,} ({len(q) * 6 / 1e6:.1f} MB), 격자 {W}x{H}, 장애물 칸 {obs.sum():,}, 바닥 칸 {np.isfinite(ground).sum():,}')
 
 

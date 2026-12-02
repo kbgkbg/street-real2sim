@@ -37,7 +37,7 @@
 
 ## 환경
 
-- `~/livox_ws/gs/.venv`: torch 2.11 + CUDA 12.8 (RTX 5090 sm_120), gsplat 1.5.3
+- `~/livox_ws/gs/.venv`: torch 2.11 + CUDA 12.8, gsplat 1.5.3
   - 첫 실행 때 gsplat CUDA 코드를 JIT 컴파일한다 (몇 분 걸림, 이후 캐시 사용).
 - `calib_sync.py`, `export_dataset.py`는 rosbag2를 읽으므로 **시스템 python3 + ROS 환경**에서 돈다.
 - `train_gs.py`만 venv에서 돈다. `make_3dgs.sh`가 알아서 나눠 실행한다.

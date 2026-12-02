@@ -2,12 +2,12 @@
 
 라이다(Livox Mid-360) 하나와 아이패드만 들고 동네를 걸어 다니며 찍으면, 집 워크스테이션이 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 로봇이 돌아다닐 수 있는 장면**(보이는 3DGS + 라이다로 만든 충돌 메시)으로 만든다.
 
-- 현장에는 PC 가 없다. 아이패드 앱이 라이다 패킷을 **셀룰러 + Tailscale** 로 집 워크스테이션에 그대로 중계한다.
+- 노트북이 없어서 집에 있던 아이패드를 현장 장비로 썼다. 아이패드 앱이 라이다 패킷을 **셀룰러 + Tailscale** 로 집 워크스테이션에 그대로 중계한다.
 - 워크스테이션은 **수정하지 않은** Livox 드라이버가 라이다가 직결된 것처럼 붙는다. SLAM 과 맵이 실시간으로 돌고, 맵은 아이패드 화면에 다시 보인다.
 - 아이패드는 동시에 사진 · ARKit 자세 · 기압계 · GPS 를 기록한다. 집에 와서 라이다 궤적과 합쳐 3DGS 를 학습한다.
 
 ```
- 현장                                       집 워크스테이션 (RTX 5090)
+ 현장                                       집 워크스테이션
  ┌──────────────┐  이더넷  ┌─────────────┐  5G + Tailscale   ┌──────────────────────────────────┐
  │ Mid-360 라이다 │ ───────▶ │ 아이패드 앱   │ ───────────────▶ │ relay_daemon (가짜 라이다 인터페이스)│
  └──────────────┘ ◀─────── │ LivoxRelay  │ ◀─────────────── │ livox_ros_driver2 (수정 없음)       │
@@ -22,7 +22,7 @@
 
 ## 왜 현장에서 ROS 를 안 돌리고 원본 패킷을 보내나
 
-- 아이패드에서는 ROS 를 못 돌리고, 현장에 컴퓨터를 더 들고 다니기 싫었다. ROS 2(DDS)는 멀티캐스트 탐색이라 Tailscale 을 잘 못 넘고 큰 메시지가 조각나 버려지기 쉽다.
+- 노트북이 없어서 현장 장비는 아이패드뿐인데, 아이패드에서는 ROS 를 못 돌린다. 게다가 ROS 2(DDS)는 멀티캐스트 탐색이라 Tailscale 을 잘 못 넘고 큰 메시지가 조각나 버려지기 쉽다.
 - 점을 해석해 ROS 메시지로 만들면 오히려 커진다 (점당 약 19 B). 라이다 원본 저정밀 패킷은 점당 8 B 로 이미 가장 작다.
 - 그래서 아이패드는 **라이다 UDP 패킷을 해석하지 않고** 포트 번호 + seq 만 붙여 보낸다. 집에서는 데몬이 가짜 라이다가 되어 **원래 드라이버를 수정 없이** 쓰고, 원본은 rosbag 으로 남아 나중에 다른 SLAM(GLIM)으로 다시 돌릴 수 있다.
 - 대역폭: 저정밀(`pcl_data_type` 2) 13.4 Mbps 로 5G 업로드(실측 56 Mbps) 안에 들어가고, 패킷이 Tailscale MTU 1,280 B 안에 들어가 조각나지 않는다 (고정밀 23 Mbps, 1,410 B 는 넘침).
@@ -39,13 +39,22 @@
 | 3DGS | 8구역 나눠 학습. 3DGRUT(3DGRT) 구역별 PSNR 21~22 dB, 같은 구역 gsplat 19 dB 대비 Isaac Sim 에서 확실히 선명 |
 | Isaac Sim 6.1 | 구역별 3DGS 프림 + 라이다 맵 충돌 메시 + DomeLight 한 파일 (`scene_parts.usdc`) |
 
+**SLAM: 같은 녹화를 FAST-LIO 와 GLIM 으로** (위에서 본 맵과 옆에서 본 높이. FAST-LIO 는 높이가 수십 m 흘러내리고 골목이 겹쳐 번지는데, GLIM 은 블록 전체가 평평하게 닫힌다)
+
+![FAST-LIO 대 GLIM](docs/img/slam_fastlio_vs_glim.jpg)
+
+**3DGS: 같은 구역을 gsplat 과 3DGRUT 로 학습해 Isaac Sim 에서 렌더** (왼쪽부터 실제 사진, gsplat, 3DGRUT. 가까운 차 · 오토바이가 3DGRUT 에서 번지지 않는다. 번호판은 가림)
+
+![gsplat 대 3DGRUT](docs/img/gsplat_vs_3dgrut.jpg)
+
 개발 과정(막힌 곳, 원인, 해결, 수치)은 [docs/DEVLOG.md](docs/DEVLOG.md) 에 날짜순으로 있다.
 
 ## 장비
 
-- **라이다**: Livox Mid-360. 돔이 앞을 보게 옆으로 눕혀 장착 (라이다 x=왼쪽, y=위, z=앞)
-- **아이패드**: iPad mini (셀룰러), USB-C 이더넷 어댑터, 라이다 뒤에 가로로 고정. 뒷면 카메라가 앞을 봄
-- **워크스테이션**: Ubuntu 24.04, ROS 2 Jazzy, RTX 5090 (sm_120), RAM 128 GB
+- **라이다**: Livox Mid-360. 택배 상자에 구멍을 뚫어 라이다가 밖으로 나오게 끼운 손수 만든 거치대. 돔이 앞을 보게 옆으로 눕혀 장착 (라이다 x=왼쪽, y=위, z=앞)
+- **라이다 전원**: 보조배터리(3.x V 리튬 셀)를 USB-PD 12 V 트리거 케이블로 12 V 로 올려서 공급
+- **아이패드**: iPad mini (셀룰러) + 보조배터리, USB-C 이더넷 어댑터로 라이다와 연결. 라이다 뒤에 가로로 고정, 뒷면 카메라가 앞을 봄
+- **집 워크스테이션**: Ubuntu 24.04, ROS 2 Jazzy, NVIDIA GPU 한 장
 - 카메라 위치(라이다 IMU 기준, 실측): `CAM_T="0.05 0.062 -0.105"` m
 
 ## 폴더
@@ -99,8 +108,6 @@ SLAM=fastlio ~/livox_ws/run_field.sh
 - **GLIM 입력은 점마다 `time` 이 있는 PointCloud2** 여야 하고, 메시지 시각은 `header.stamp` 를 써야 한다 (가짜 라이다의 timebase 는 부팅 후 시간).
 - **3DGS 를 거리 전체로 한 번에 학습하면 뭉개진다** (14 dB). 구역으로 나누면 21 dB. 낮 사진은 노출이 1/121~1/1675 s 로 바뀌어서 사진별 밝기 보정 또는 앱에서 노출 고정(v7)이 필요.
 - **Isaac Sim 6.1 의 3DGS**: `/rtx/geometry/gaussian/enabled=true` + DomeLight 가 있어야 보이고, reference/subLayer 로 끌어오면 안 그려져서 한 파일로 합친다. 프림 하나에 2,000만 개면 안 그려지고 구역별 프림으로 나누면 그려진다. 투명도 0.05 이하만 빼야 하고 0.1 부터는 찢어진다.
-- **NuRec 은 Isaac Sim 6.0 까지**. 6.1 에는 3DGRUT 를 표준 ParticleField 로 내보낸다 (`export_usd --format standard --no-transform --up-axis z`).
-- **번들 조정은 GPU 가 맞다.** pip 판 pycolmap 의 Ceres 는 CPU 전용이라 `tools/build_colmap_gpu.sh` 로 직접 빌드했다. GPU 와 CPU 를 비교할 때 같은 풀이법인지, 다른 GPU 작업과 겹치지 않는지 확인할 것.
 
 ## 설치 요약
 

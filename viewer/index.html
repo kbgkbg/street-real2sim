@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>현장 맵</title>
 <style>
+  /* --app-top: 아이패드 앱 맵 탭이 페이지 위에 겹쳐 놓은 상태 막대 높이 (앱이 넣어 줌, 브라우저에서는 0) */
   :root { --bg: #101317; --fg: #e8ecf1; --dim: #8b96a3; --bad: #ff6b6b; --ok: #5fd38d; --btn: rgba(255,255,255,0.10); --btn-on: rgba(95,211,141,0.25); }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
     font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; -webkit-user-select: none; user-select: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
-  #hud { position: fixed; top: env(safe-area-inset-top, 0); left: 0; right: 0; padding: 8px 12px;
+  #hud { position: fixed; top: calc(env(safe-area-inset-top, 0px) + var(--app-top, 0px)); left: 0; right: 0; padding: 8px 12px;
     background: linear-gradient(rgba(16,19,23,0.85), rgba(16,19,23,0)); pointer-events: none; }
   #status { font-weight: 600; }
   #status.bad { color: var(--bad); }

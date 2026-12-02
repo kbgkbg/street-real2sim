@@ -81,15 +81,33 @@ def main():
         gp, gij = gp[inb], gij[inb]
         gkey = gij[:, 1] * W + gij[:, 0]
         grel = gp[:, 2] - ground.reshape(-1)[gkey]
-        gobs = np.bincount(gkey[(grel > 0.3) & (grel < 1.5)], minlength=W * H).reshape(H, W) >= 8
+        gobs = np.bincount(gkey[(grel > 0.4) & (grel < 1.5)], minlength=W * H).reshape(H, W) >= 15
+        gobs = ndimage.binary_opening(gobs)                  # 바닥에 뜬 가우시안 점 몇 개(floater)는 빼고 덩어리만
         print(f'3DGS 장애물 칸 {gobs.sum():,} (그중 라이다에 없던 칸 {(gobs & ~obs).sum():,})')
         obs |= gobs
     obs = ndimage.binary_closing(obs, iterations=1)
+    # 작은 장애물 조각(0.2 m 칸 3개 미만)은 잡음으로 보고 뺀다
+    lab, nlab = ndimage.label(obs)
+    size = np.bincount(lab.ravel())
+    obs &= size[lab] >= 3
+    # 사람이 실제로 걸어간 곳(궤적 0.45 m 안)은 비어 있는 게 확실하다
+    pj = np.floor((T[:, 1:3] - lo) / c).astype(int)
+    walked = np.zeros((H, W), bool)
+    ok = (pj[:, 0] >= 0) & (pj[:, 1] >= 0) & (pj[:, 0] < W) & (pj[:, 1] < H)
+    walked[pj[ok, 1], pj[ok, 0]] = True
+    walked = ndimage.binary_dilation(walked, iterations=int(round(0.45 / c)))
+    obs &= ~walked
     # 바닥 구멍(점이 없는 칸)은 1 m 안 이웃 바닥으로 채움
     known = np.isfinite(ground)
     dist, (ii, jj) = ndimage.distance_transform_edt(~known, return_indices=True)
     fill = ground[ii, jj]
     ground = np.where(known, ground, np.where(dist * c <= 1.0, fill, np.nan))
+    # 바닥 높이 스무딩: 5x5 (1 m) 중앙값 -> 3x3 평균. 칸마다 튀는 높이 때문에 로봇이 덜컹이거나 '턱'으로 막히지 않게
+    known = np.isfinite(ground)
+    gm = ndimage.generic_filter(np.where(known, ground, np.nan), np.nanmedian, size=5, mode='nearest')
+    gm = np.where(known, gm, np.nan)
+    num = ndimage.uniform_filter(np.nan_to_num(gm), 3); den = ndimage.uniform_filter(np.isfinite(gm).astype(float), 3)
+    ground = np.where(known, num / np.maximum(den, 1e-6), np.nan)
     gcm = np.where(np.isfinite(ground), np.round((ground - center[2]) * 100), -32768).astype(np.int16)
     with open(os.path.join(args.out, 'grid.bin'), 'wb') as f:
         f.write(gcm.tobytes())

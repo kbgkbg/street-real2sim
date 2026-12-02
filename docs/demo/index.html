@@ -38,7 +38,7 @@ import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
 const $ = id => document.getElementById(id);
 const meta = await (await fetch('meta.json', { cache: 'no-cache' })).json();
-const gbuf = await (await fetch('grid.bin?v=' + meta.points)).arrayBuffer();
+const gbuf = await (await fetch('grid.bin?v=' + meta.version)).arrayBuffer();
 const G = meta.grid, GW = G.w, GH = G.h;
 const ground = new Int16Array(gbuf, 0, GW * GH), obst = new Uint8Array(gbuf, GW * GH * 2, GW * GH);
 const cellOf = (x, y) => { const i = Math.floor((x - G.origin[0]) / G.cell), j = Math.floor((y - G.origin[1]) / G.cell);
@@ -60,7 +60,7 @@ const order = [...meta.splats].sort((a, b) =>
   Math.hypot(a.center[0] - meta.start.x, a.center[1] - meta.start.y) - Math.hypot(b.center[0] - meta.start.x, b.center[1] - meta.start.y));
 (async () => {
   for (let i = 0; i < order.length; i++) {
-    const m = new SplatMesh({ url: order[i].url });
+    const m = new SplatMesh({ url: order[i].url + '?v=' + meta.version });
     m.rotation.x = -Math.PI / 2;            // z-위 -> y-위
     scene.add(m);
     await m.initialized;

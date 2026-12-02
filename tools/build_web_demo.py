@@ -137,6 +137,7 @@ def main():
         'start': {'x': float(p0[1] - center[0]), 'y': float(p0[2] - center[1]), 'yaw': float(np.arctan2(fwd[1], fwd[0]))},
         'path': np.round(T[::20, 1:3] - center[:2], 2).tolist(),
         'source': 'GLIM 맵 (2026-12-02 낮, 골목 두 바퀴)',
+        'version': __import__('time').strftime('%Y%m%d%H%M%S'),   # 브라우저 캐시 무효화용 (grid.bin?v=...)
     }
     old = os.path.join(args.out, 'meta.json')
     if os.path.exists(old) and 'splats' in json.load(open(old)):

@@ -84,13 +84,23 @@ for (const [x, z] of [[0.2, 0.25], [0.2, -0.25], [-0.2, 0.25], [-0.2, -0.25]])
 scene.add(robot);
 
 const st = { x: meta.start.x, y: meta.start.y, yaw: meta.start.yaw, z: groundAt(meta.start.x, meta.start.y) ?? -1.3, v: 0, w: 0 };
-const R = 0.32, STEP = 0.3;
-function free(x, y, zNow) {
-  for (const [dx, dy] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R], [R * .7, R * .7], [-R * .7, R * .7], [R * .7, -R * .7], [-R * .7, -R * .7]]) {
+const R = 0.27, STEP = 0.3;   // 로봇 반폭 0.22 m + 여유
+const RING = [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R], [R * .7, R * .7], [-R * .7, R * .7], [R * .7, -R * .7], [-R * .7, -R * .7]];
+// 로봇 원판이 걸치는 막힌 칸 수 (0 이면 자유). 높이 기준은 원판 가운데 바닥
+function hits(x, y) {
+  const k0 = cellOf(x, y), z0 = k0 < 0 || ground[k0] === -32768 ? null : ground[k0] / 100;
+  let n = 0;
+  for (const [dx, dy] of RING) {
     const k = cellOf(x + dx, y + dy);
-    if (k < 0 || obst[k] || ground[k] === -32768 || Math.abs(ground[k] / 100 - zNow) > STEP) return false;
+    if (k < 0 || obst[k] || ground[k] === -32768 || z0 === null || Math.abs(ground[k] / 100 - z0) > STEP) n++;
   }
-  return true;
+  return n;
+}
+const free = (x, y) => hits(x, y) === 0;
+// 갈 수 있나: 자유로운 곳이면 OK. 이미 걸쳐 있으면 덜 걸치는 쪽으로는 언제나 OK (끼어서 앞뒤 다 막히는 일 없게)
+function canGo(x, y) {
+  const h = hits(x, y);
+  return h === 0 || h <= hits(st.x, st.y);
 }
 
 // 입력: WASD / 방향키, 드래그로 둘러보기, 휠로 거리. 숨은 키: C 위에서 보기, R 처음 자리
@@ -144,9 +154,9 @@ renderer.setAnimationLoop(() => {
   st.w += (turn * 1.7 - st.w) * Math.min(1, dt * 8);
   st.yaw += st.w * dt;
   const nx = st.x + Math.cos(st.yaw) * st.v * dt, ny = st.y + Math.sin(st.yaw) * st.v * dt;
-  if (free(nx, ny, st.z)) { st.x = nx; st.y = ny; }
-  else if (free(nx, st.y, st.z)) st.x = nx;
-  else if (free(st.x, ny, st.z)) st.y = ny;
+  if (canGo(nx, ny)) { st.x = nx; st.y = ny; }
+  else if (canGo(nx, st.y)) st.x = nx;
+  else if (canGo(st.x, ny)) st.y = ny;
   else st.v *= -0.2;
   const g = groundAt(st.x, st.y); if (g !== null) st.z += (g - st.z) * Math.min(1, dt * 10);
 

@@ -1,0 +1,68 @@
+# Isaac Sim 에 골목 넣기
+
+골목 한 블록(약 130 × 110 m)을 Isaac Sim 6.1 장면 하나로 만드는 과정과, 그 과정에서 막혔던 것들.
+결과 파일은 `gs/runs/<세션>/isaac/scene_parts.usdc` 하나 (2.7 GB). 좌표는 중력 기준 z-위, 미터.
+
+```
+scene_parts.usdc
+├─ /World/Gaussians_0 … _7/gaussians   보이는 것: 3DGRUT 3DGS 구역 8개 (가우시안 1,136만 개)
+├─ /World/LidarCollision                부딪히는 것: 라이다 맵으로 만든 삼각형 메시 30만 개 (안 보이게, 충돌만)
+└─ /Environment/Sky                     DomeLight (없으면 3DGS 가 안 보임)
+```
+
+## 순서
+
+| 단계 | 하는 일 | 도구 |
+| --- | --- | --- |
+| 1 | 카메라 위치 k-means 로 8구역. 구역마다 사진 + 그 구역 SfM 점으로 COLMAP 폴더를 만들고 3DGRUT(3DGRT) 학습 | `gs/tools/train_chunks_3dgrut.py` |
+| 2 | 3DGRUT 결과를 표준 3DGS USD 로 내보내기 (`export_usd --format standard --no-cameras --no-background --no-transform --up-axis z`). `--no-transform` 이라 우리 맵 좌표 그대로 | 같은 도구 |
+| 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
+| 4 | 충돌 메시: GLIM 맵 점구름(5 cm 복셀) → Poisson 표면 → 점에서 15 cm 넘게 떨어진 면 제거 → 30만 삼각형으로 줄임 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/export_isaac.py` |
+| 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
+| 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
+| 7 | Isaac Sim 창으로 열기: 3DGS 그리기 켜기, 장면 선택 안 되게, DLSS 성능 모드, 사진 위치에 카메라 | `gs/tools/isaac_open.py` |
+
+한 번에: `python3 gs/tools/pipeline.py <녹화> <아이패드 세션> --from train` (8 train, 9 isaac 단계).
+
+```bash
+~/env_isaacsim/bin/python gs/tools/isaac_scene.py gs/runs/<세션> "gs/runs/<세션>/isaac/part_*.usdc" scene_parts.usdc
+SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_render_check.py gs/runs/<세션>/isaac gs/data/<세션> 1239 2062
+SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/<세션>
+```
+
+## 결과 (2026-12-02 낮 촬영)
+
+| 구역 | 학습 사진 | 검증 PSNR | 남긴 가우시안 (학습 결과 중) |
+| --- | --- | --- | --- |
+| 0 | 539 | 21.68 dB | 149만 (519만) |
+| 1 | 439 | 21.33 dB | 149만 (492만) |
+| 2 | 689 | 22.12 dB | 110만 (560만) |
+| 3 | 818 | 22.43 dB | 168만 (527만) |
+| 4 | 500 | 21.82 dB | 128만 (533만) |
+| 5 | 525 | 21.04 dB | 183만 (554만) |
+| 6 | 413 | 21.86 dB | 119만 (470만) |
+| 7 | 436 | 21.91 dB | 131만 (512만) |
+
+- 구역당 학습 약 35분 (원본 해상도, 30,000회). 8구역 약 4시간 40분.
+- 같은 구역 3 을 gsplat 으로 학습하면 19.24 dB. 3DGRUT 는 Isaac Sim 과 같은 레이 트레이싱으로 학습해서 Isaac Sim 렌더가 확실히 선명하다 ([비교 그림](img/gsplat_vs_3dgrut.jpg)).
+- 메시와 3DGS 가 맞는지: 3DGS 렌더 위에 라이다 맵 점을 같은 카메라로 투영해 봤을 때 평균 어긋남 1 cm 미만 (한쪽으로 밀린 것 없음).
+
+## 막혔던 것
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 3DGS 가 하나도 안 보임 | 렌더 설정 `/rtx/geometry/gaussian/enabled` 가 기본 꺼짐 | 켜고 연다 (`isaac_open.py`, `isaac_render_check.py`) |
+| 켜도 검게 안 보임 | 3DGS 도 빛을 받아야 보임 | DomeLight 추가 |
+| 3DGS 를 다른 파일에서 reference / subLayer 로 끌어오면 안 그려짐 | Isaac Sim 6.1 동작 | 한 파일로 합침 (flatten) |
+| 가우시안 2,000만 개를 프림 하나에 넣으면 안 그려짐 (600만 개는 됨) | 프림 하나 크기 한계로 보임 | 구역별 프림 8개 |
+| 3DGRUT 구역 8개를 합쳤는데 구역 0 만 보임 | 내보낸 파일이 모두 같은 경로(`/World/Gaussians/gaussians`)라 합칠 때 덮어씀 | 구역마다 `/World/Gaussians_<k>` 로 복사 (`isaac_scene.py`) |
+| 가지치기 후 장면이 찢어짐 | 투명도 0.1 이상까지 뺌 | 0.05 이하만 뺌 (손해 거의 없음, 0.1 부터 -2.4 dB) |
+| 화면을 클릭하면 주황 테두리 + 심한 렉 | 수백만 가우시안이 한 물체라 전체가 선택되고 그 테두리를 그림 | 장면 프림을 선택 안 되게, DLSS 성능 모드 |
+| Replicator 로 렌더를 저장하면 3DGS 가 빠짐 | Isaac Sim 6 안내서에 있는 제약 | 뷰포트 화면을 그대로 캡처 (`capture_viewport_to_file`) |
+| NuRec 으로 넣으려 함 | NuRec 은 Isaac Sim 6.0 까지 | 6.1 은 표준 `ParticleField3DGaussianSplat` 로 |
+| 라이다가 못 본 차(걸은 방향 정면 사각에만 있던 차)는 충돌 메시에 없음 | 라이다 정면 38° 사각 | 웹 데모 충돌 격자는 3DGS 가우시안으로 메움. Isaac 충돌 메시도 같은 방식으로 메울 예정 |
+
+## 설치
+
+- Isaac Sim 6.1: pip 설치 (`~/env_isaacsim`, CUDA 12.8 · torch cu128 포함). 3DGS 변환기 `omni.kit.converter.gsplat` 이 안에 들어 있음.
+- 3DGRUT: [nv-tlabs/3dgrut](https://github.com/nv-tlabs/3dgrut) (`.venv`, torch 2.8 cu128). 학습할 때 `/usr/local/cuda-12.8/bin` 과 `.venv/bin`(셰이더 컴파일러 slangc)이 PATH 에 있어야 함.

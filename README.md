@@ -55,7 +55,7 @@
 
 ![gsplat 대 3DGRUT](docs/img/gsplat_vs_3dgrut.jpg)
 
-개발 과정(막힌 곳, 원인, 해결, 수치)은 [docs/DEVLOG.md](docs/DEVLOG.md) 에 날짜순으로 있다.
+개발 과정(막힌 곳, 원인, 해결, 수치)은 [docs/DEVLOG.md](docs/DEVLOG.md) 에 날짜순으로, Isaac Sim 장면 만드는 과정과 함정은 [docs/ISAAC.md](docs/ISAAC.md) 에 있다.
 
 ## 장비
 
@@ -104,7 +104,7 @@
 | 6 dataset | 사진마다 자세, 흔들린 사진 제외, 아래쪽 장비 가림 잘라 냄 | `gs/tools/export_dataset.py` |
 | 7 sfm | COLMAP: GPU SIFT, 순서 + 8 m 안 짝만 GPU 매칭, SLAM 자세를 사전값으로 삼각측량 + 번들 조정 (GPU). 사진 2,735장, 점 59만 개, 재투영 0.74 px | `gs/tools/sfm_refine.py` |
 | 8 train | 카메라 위치 k-means 로 구역 나눠 학습. 기본 3DGRUT, `TRAINER=gsplat` 도 가능 | `gs/tools/train_chunks_3dgrut.py`, `train_chunks.py` |
-| 9 isaac | 충돌 메시 + 구역별 3DGS 프림 + 조명 → `scene_parts.usdc` | `gs/tools/export_isaac.py`, `isaac_scene.py` |
+| 9 isaac | 충돌 메시 + 구역별 3DGS 프림 + 조명 → `scene_parts.usdc` ([자세히](docs/ISAAC.md)) | `gs/tools/export_isaac.py`, `isaac_scene.py` |
 
 ```bash
 source ~/livox_ws/env.sh

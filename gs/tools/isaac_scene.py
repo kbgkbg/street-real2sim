@@ -53,6 +53,8 @@ UsdGeom.SetStageUpAxis(tmp, UsdGeom.Tokens.z)
 UsdGeom.SetStageMetersPerUnit(tmp, 1.0)
 root = tmp.GetRootLayer()
 root.subLayerPaths.append(os.path.join(isaac, 'collision.usda'))
+if os.path.exists(os.path.join(isaac, 'collision_3dgs.usda')):     # 라이다가 못 본 곳을 3DGS 로 메운 충돌 (isaac_fill_collision.py)
+    root.subLayerPaths.append(os.path.join(isaac, 'collision_3dgs.usda'))
 for splat in splats:
     root.subLayerPaths.append(splat)
 UsdLux.DomeLight.Define(tmp, '/Environment/Sky').GetIntensityAttr().Set(1000.0)

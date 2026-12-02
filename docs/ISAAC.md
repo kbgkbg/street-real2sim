@@ -7,6 +7,7 @@
 scene_parts.usdc
 ├─ /World/Gaussians_0 … _7/gaussians   보이는 것: 3DGRUT 3DGS 구역 8개 (가우시안 1,136만 개)
 ├─ /World/LidarCollision                부딪히는 것: 라이다 맵으로 만든 삼각형 메시 30만 개 (안 보이게, 충돌만)
+├─ /World/GaussianCollision             메시 빈 곳을 메운 충돌 상자 1만 4천 개 (0.2 m 칸, 안 보이게)
 └─ /Environment/Sky                     DomeLight (없으면 3DGS 가 안 보임)
 ```
 
@@ -18,6 +19,7 @@ scene_parts.usdc
 | 2 | 3DGRUT 결과를 표준 3DGS USD 로 내보내기 (`export_usd --format standard --no-cameras --no-background --no-transform --up-axis z`). `--no-transform` 이라 우리 맵 좌표 그대로 | 같은 도구 |
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
 | 4 | 충돌 메시: GLIM 맵 점구름(5 cm 복셀) → Poisson 표면 → 점에서 15 cm 넘게 떨어진 면 제거 → 30만 삼각형으로 줄임 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/export_isaac.py` |
+| 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
 | 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
 | 7 | Isaac Sim 창으로 열기: 3DGS 그리기 켜기, 장면 선택 안 되게, DLSS 성능 모드, 사진 위치에 카메라 | `gs/tools/isaac_open.py` |
@@ -25,6 +27,8 @@ scene_parts.usdc
 한 번에: `python3 gs/tools/pipeline.py <녹화> <아이패드 세션> --from train` (8 train, 9 isaac 단계).
 
 ```bash
+gs/.venv/bin/python gs/tools/collision_gaps.py gs/runs/<세션>/isaac/collision.ply docs/demo gs/runs/<세션>/isaac/gs_fill.npz
+~/env_isaacsim/bin/python gs/tools/isaac_fill_collision.py gs/runs/<세션>/isaac
 ~/env_isaacsim/bin/python gs/tools/isaac_scene.py gs/runs/<세션> "gs/runs/<세션>/isaac/part_*.usdc" scene_parts.usdc
 SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_render_check.py gs/runs/<세션>/isaac gs/data/<세션> 1239 2062
 SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/<세션>
@@ -60,7 +64,7 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/
 | 화면을 클릭하면 주황 테두리 + 심한 렉 | 수백만 가우시안이 한 물체라 전체가 선택되고 그 테두리를 그림 | 장면 프림을 선택 안 되게, DLSS 성능 모드 |
 | Replicator 로 렌더를 저장하면 3DGS 가 빠짐 | Isaac Sim 6 안내서에 있는 제약 | 뷰포트 화면을 그대로 캡처 (`capture_viewport_to_file`) |
 | NuRec 으로 넣으려 함 | NuRec 은 Isaac Sim 6.0 까지 | 6.1 은 표준 `ParticleField3DGaussianSplat` 로 |
-| 라이다가 못 본 차(걸은 방향 정면 사각에만 있던 차)는 충돌 메시에 없음 | 라이다 정면 38° 사각 | 웹 데모 충돌 격자는 3DGS 가우시안으로 메움. Isaac 충돌 메시도 같은 방식으로 메울 예정 |
+| 라이다가 못 본 차(걸은 방향 정면 사각에만 있던 차)가 충돌 메시에 없음. 비교해 보니 장애물 칸 3만 3천 개 중 1만 4천 개(43%)가 메시에 비어 있었음 | 라이다 정면 38° 사각 + 줄인 맵으로 만든 메시라 얇은 벽 · 기둥이 빠짐 | 웹 데모 격자(라이다 + 3DGS)와 비교해 빈 칸에 충돌 상자 (`collision_gaps.py` → `isaac_fill_collision.py`) |
 
 ## 설치
 

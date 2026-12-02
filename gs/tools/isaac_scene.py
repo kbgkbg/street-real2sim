@@ -26,11 +26,22 @@ if not conv:
     sys.exit('Isaac Sim 의 3DGS 변환기(omni.kit.converter.gsplat)를 못 찾음: ~/env_isaacsim/bin/python 으로 실행')
 splats = []
 for k, ply in enumerate(plys):
-    if ply.endswith(('.usd', '.usdc', '.usda')):      # 이미 USD 3DGS (예: 3DGRUT export_usd --format standard)
-        splats.append(ply)
-        continue
     name = 'Gaussians' if len(plys) == 1 else f'Gaussians_{k}'
     splat = os.path.join(isaac, f'_{name}.usdc')
+    if ply.endswith(('.usd', '.usdc', '.usda')):      # 이미 USD 3DGS (예: 3DGRUT export_usd --format standard)
+        # 3DGRUT 파일은 모두 같은 경로(/World/Gaussians/gaussians)라서 그대로 합치면 첫 파일만 남는다 -> 구역마다 경로를 바꿔 복사
+        from pxr import Sdf, Usd
+        src = Usd.Stage.Open(ply)
+        gp = next(p for p in src.Traverse() if p.GetTypeName() in ('ParticleField3DGaussianSplat', 'UsdVolParticleField3DGaussianSplat'))
+        dst = Sdf.Layer.CreateNew(splat)
+        for path in ('/World', f'/World/{name}'):
+            Sdf.CreatePrimInLayer(dst, path).specifier = Sdf.SpecifierDef
+        dst.GetPrimAtPath('/World').typeName = 'Xform'
+        dst.GetPrimAtPath(f'/World/{name}').typeName = 'Xform'
+        Sdf.CopySpec(src.GetRootLayer(), gp.GetPath(), dst, f'/World/{name}/gaussians')
+        dst.Save()
+        splats.append(splat)
+        continue
     subprocess.run([sys.executable, '-m', 'usd_convert_gsplat', '-i', ply, '-o', splat,
                     '-n', name, '--up-axis', 'Z'], check=True, env=dict(os.environ, PYTHONPATH=conv[0]))
     splats.append(splat)

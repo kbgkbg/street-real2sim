@@ -1,0 +1,106 @@
+# livox_ws: 셀룰러 원격 라이다 매핑 → 3DGS → Isaac Sim 디지털 트윈
+
+Livox Mid-360 라이다 하나와 아이패드만 들고 걸어 다니면서 동네를 찍고, 집 워크스테이션에서 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 돌아다닐 수 있는 장면**까지 만드는 프로젝트.
+
+- 현장에는 PC 가 없다. 아이패드 앱이 라이다 패킷을 **셀룰러 + Tailscale** 로 집 워크스테이션에 그대로 중계한다.
+- 워크스테이션은 **수정하지 않은** Livox 드라이버가 라이다가 직결된 것처럼 붙는다. SLAM 과 맵이 실시간으로 돌고, 맵은 아이패드 화면에 다시 보인다.
+- 아이패드는 동시에 사진 · ARKit 자세 · 기압계 · GPS 를 기록한다. 집에 와서 라이다 궤적과 합쳐 3DGS 를 학습한다.
+
+```
+ 현장                                       집 워크스테이션 (RTX 5090)
+ ┌──────────────┐  이더넷  ┌─────────────┐  5G + Tailscale   ┌──────────────────────────────────┐
+ │ Mid-360 라이다 │ ───────▶ │ 아이패드 앱   │ ───────────────▶ │ relay_daemon (가짜 라이다 인터페이스)│
+ └──────────────┘ ◀─────── │ LivoxRelay  │ ◀─────────────── │ livox_ros_driver2 (수정 없음)       │
+                   명령     │  · 중계      │    제어 명령       │ GLIM 실시간 SLAM / map_server       │
+                           │  · 사진/ARKit│                  │ rosbag 녹화                        │
+                           │  · 기압·GPS  │ ◀── 맵 뷰어 ────── │                                  │
+                           └─────────────┘                  └──────────────────────────────────┘
+                                 │ USB / 업로드
+                                 ▼
+          gs/tools/pipeline.py:  GLIM 궤적 → 사진 시간·위치 맞추기 → SfM(GPU) → 3DGRUT 구역 학습 → Isaac Sim USD
+```
+
+## 결과 (2026-12-02, 골목 두 바퀴, 약 15분 · 사진 2,811장)
+
+| 항목 | 결과 |
+| --- | --- |
+| 중계 | 약 2,083 pps · 13.4 Mbps, 셀룰러 왕복 약 28 ms, 손실 1% 미만 |
+| SLAM (GLIM) | 두 바퀴 사이 차이 중앙값: 높이 2.0 cm, 수평 2.5 cm, 각도 0.22° (같은 데이터에서 FAST-LIO 는 곧은 골목에서 미끄러지고 높이 -73 m 까지 무너짐) |
+| SfM 번들 조정 | 직접 빌드한 CUDA Ceres(cuDSS): 사진 2,741장 20회 반복 237 s (CPU 직접 분해 2,480 s) |
+| 3DGS | 8구역 나눠 학습. 3DGRUT(3DGRT) 구역별 PSNR 21~22 dB, 같은 구역 gsplat 19 dB 대비 Isaac Sim 에서 확실히 선명 |
+| Isaac Sim 6.1 | 구역별 3DGS 프림 + 라이다 맵 충돌 메시 + DomeLight 한 파일 (`scene_parts.usdc`) |
+
+개발 과정(막힌 곳, 원인, 해결, 수치)은 [docs/DEVLOG.md](docs/DEVLOG.md) 에 날짜순으로 있다.
+
+## 장비
+
+- **라이다**: Livox Mid-360. 돔이 앞을 보게 옆으로 눕혀 장착 (라이다 x=왼쪽, y=위, z=앞)
+- **아이패드**: iPad mini (셀룰러), USB-C 이더넷 어댑터, 라이다 뒤에 가로로 고정. 뒷면 카메라가 앞을 봄
+- **워크스테이션**: Ubuntu 24.04, ROS 2 Jazzy, RTX 5090 (sm_120), RAM 128 GB
+- 카메라 위치(라이다 IMU 기준, 실측): `CAM_T="0.05 0.062 -0.105"` m
+
+## 폴더
+
+| 폴더 | 내용 | 자세한 설명 |
+| --- | --- | --- |
+| `ipad/` | 아이패드 앱 LivoxRelay (SwiftUI). 중계 · 맵 탭 · 촬영 탭 · 기압계 · GPS | [ipad/README.md](ipad/README.md), `HANDOFF*.md` (버전별 변경) |
+| `relay/` | 워크스테이션 중계 데몬, 터널 프레임 프로토콜, 시험용 가짜 아이패드/라이다 | [relay/README.md](relay/README.md) |
+| `viewer/` | 실시간 맵 서버(HTTP 8080) + WebGL 뷰어 (아이패드 맵 탭에서 열림), 사진 업로드 서버 | [viewer/README.md](viewer/README.md) |
+| `run_field.sh` | 현장 실행: 데몬 + 드라이버 + SLAM(기본 GLIM) + 맵 서버 + rosbag. 끌 때는 `tools/stop_field.sh` | |
+| `tools/` | 라이다 녹화 → PointCloud2 변환(`livox_to_pc2.py`, `livox_pc2_relay.py`), SLAM 재생 비교, Open3D 맵 보기, COLMAP/Ceres GPU 빌드 | |
+| `glim_config/`, `glim_config_live/` | GLIM 설정 (오프라인 / 실시간). 라이다-IMU 외부 파라미터, 토픽 | |
+| `gs/` | 3DGS 파이프라인 (시간 맞추기, 데이터셋, SfM, 학습, Isaac Sim 내보내기) | [gs/README.md](gs/README.md) |
+| `src/` | 외부 ROS 패키지 (`livox_ros_driver2`, `FAST_LIO`, 각자 원래 저장소) | |
+
+## 처리 흐름 (`gs/tools/pipeline.py`)
+
+| 단계 | 하는 일 | 도구 |
+| --- | --- | --- |
+| 1 pc2 | 라이다 녹화(Livox CustomMsg)를 점마다 시각이 있는 PointCloud2 로 | `tools/livox_to_pc2.py` |
+| 2 glim | GLIM 으로 전체 궤적 (IMU + VGICP + 전역 서브맵 맞춤) | `glim_ros glim_rosbag` |
+| 3 bag | rosbag IMU + GLIM 궤적 → `glim_bag.npz` | |
+| 4 map | GLIM 궤적으로 라이다 점을 쌓은 맵 (3DGS 시작 점, 충돌 메시) | `gs/tools/check_map.py` |
+| 5 sync | 사진-라이다 시간차 (두 IMU 회전 속도 상호상관) + 카메라-라이다 회전 | `gs/tools/calib_sync.py` |
+| 6 dataset | 사진마다 자세, 흔들린 사진 제외, 아래쪽 장비 가림 잘라 냄 | `gs/tools/export_dataset.py` |
+| 7 sfm | GPU SIFT · 매칭, 자세 사전값을 둔 삼각측량 + 번들 조정 (GPU) | `gs/tools/sfm_refine.py` |
+| 8 train | 카메라 위치 k-means 로 구역 나눠 학습. 기본 3DGRUT, `TRAINER=gsplat` 도 가능 | `gs/tools/train_chunks_3dgrut.py`, `train_chunks.py` |
+| 9 isaac | 충돌 메시 + 구역별 3DGS 프림 + 조명 → `scene_parts.usdc` | `gs/tools/export_isaac.py`, `isaac_scene.py` |
+
+```bash
+source ~/livox_ws/env.sh
+python3 gs/tools/pipeline.py bags/<녹화 구간> captures_ipad/<아이패드 세션>      # 결과: gs/runs/<세션>/isaac/scene_parts.usdc
+python3 gs/tools/pipeline.py ... --from sfm                                        # 이 단계부터 다시
+~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/<세션>                    # Isaac Sim 창으로 열기
+```
+
+## 현장에서
+
+```bash
+~/livox_ws/run_field.sh            # 아이패드 앱에서 '시작'
+FAKE=1 ~/livox_ws/run_field.sh     # 녹화본을 PC 안에서 재생해 시험 (아이패드 불필요)
+SLAM=fastlio ~/livox_ws/run_field.sh
+~/livox_ws/tools/stop_field.sh     # 끄기
+```
+
+촬영 요령: 맵 뷰어에서 '새 맵' → 1~2초 뒤 촬영 시작, 벽에서 3~4 m 떨어져서, 천천히 둘러보며, 같은 길을 두 바퀴 (두 번째는 반대 방향이면 더 좋음).
+
+## 알게 된 것
+
+- **정면 장착 + FAST-LIO 는 곧은 골목에서 미끄러진다.** 앞뒤 사각과 발밑 바닥 점이 대부분이라 진행 방향 구속이 약하다. GLIM 은 같은 데이터에서 cm 단위로 닫혔다.
+- **GLIM 입력은 점마다 `time` 이 있는 PointCloud2** 여야 하고, 메시지 시각은 `header.stamp` 를 써야 한다 (가짜 라이다의 timebase 는 부팅 후 시간).
+- **3DGS 를 거리 전체로 한 번에 학습하면 뭉개진다** (14 dB). 구역으로 나누면 21 dB. 낮 사진은 노출이 1/121~1/1675 s 로 바뀌어서 사진별 밝기 보정 또는 앱에서 노출 고정(v7)이 필요.
+- **Isaac Sim 6.1 의 3DGS**: `/rtx/geometry/gaussian/enabled=true` + DomeLight 가 있어야 보이고, reference/subLayer 로 끌어오면 안 그려져서 한 파일로 합친다. 프림 하나에 2,000만 개면 안 그려지고 구역별 프림으로 나누면 그려진다. 투명도 0.05 이하만 빼야 하고 0.1 부터는 찢어진다.
+- **NuRec 은 Isaac Sim 6.0 까지**. 6.1 에는 3DGRUT 를 표준 ParticleField 로 내보낸다 (`export_usd --format standard --no-transform --up-axis z`).
+- **번들 조정은 GPU 가 맞다.** pip 판 pycolmap 의 Ceres 는 CPU 전용이라 `tools/build_colmap_gpu.sh` 로 직접 빌드했다. GPU 와 CPU 를 비교할 때 같은 풀이법인지, 다른 GPU 작업과 겹치지 않는지 확인할 것.
+
+## 설치 요약
+
+- ROS 2 Jazzy, Livox-SDK2 (`install_system.sh`), `ros-jazzy-glim-ros-cuda13.1` (+ `cuda-cudart-13-1`)
+- 3DGS: `gs/.venv` (torch cu128, gsplat 1.5.3, 직접 빌드한 pycolmap 4.2.1 + CUDA Ceres)
+- 3DGRUT: [nv-tlabs/3dgrut](https://github.com/nv-tlabs/3dgrut) 를 `3dgrut/` 에 (`.venv`, torch 2.8 cu128). 학습은 `/usr/local/cuda-12.8` 과 `.venv/bin`(slangc) 이 PATH 에 있어야 함
+- Isaac Sim 6.1: pip 설치 `~/env_isaacsim`
+- 아이패드 앱: Mac 에서 xcodegen 으로 빌드 (`ipad/HANDOFF*.md`)
+
+## 외부 프로젝트
+
+[livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2) · [Livox-SDK2](https://github.com/Livox-SDK/Livox-SDK2) · [FAST_LIO](https://github.com/hku-mars/FAST_LIO) · [GLIM](https://github.com/koide3/glim) · [COLMAP / pycolmap](https://github.com/colmap/colmap) · [Ceres](https://github.com/ceres-solver/ceres-solver) · [gsplat](https://github.com/nerfstudio-project/gsplat) · [3DGRUT](https://github.com/nv-tlabs/3dgrut) · [Isaac Sim](https://developer.nvidia.com/isaac/sim). 각 프로젝트의 라이선스를 따른다. 이 저장소에는 원본을 넣지 않고 링크와 설치 방법만 둔다.

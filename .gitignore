@@ -37,3 +37,6 @@ relay/logs/
 DepthCamera_*
 DepthCapture_*
 .DS_Store
+
+# 로컬 도구 설정
+.claude/

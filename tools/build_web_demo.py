@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""웹 데모(docs/demo, GitHub Pages)용 데이터: 라이다 맵 점구름 + 로봇이 다닐 바닥 높이 · 장애물 격자.
+
+- points.bin: int16 x,y,z (cm, 맵 중심 기준, z 위) 점마다 6 바이트. 복셀로 줄임.
+- grid.bin:   int16 바닥 높이(cm, 없으면 -32768) + uint8 장애물(1) 칸마다. 행 우선(y, x).
+- meta.json:  중심, 격자 원점 · 크기, 시작 자세 (궤적 첫 자세).
+
+바닥 = 칸 안 점 높이의 하위 5%. 장애물 = 바닥 위 0.25 ~ 1.6 m 에 점이 몇 개 이상 (차, 벽, 기둥). 그 위(나무, 처마)는 지나감.
+사용 (gs/.venv): python build_web_demo.py <맵.pcd> <궤적 traj_imu.txt> -o docs/demo
+"""
+import argparse
+import json
+import os
+
+import numpy as np
+import open3d as o3d
+from scipy import ndimage
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('pcd')
+    ap.add_argument('traj')
+    ap.add_argument('-o', '--out', required=True)
+    ap.add_argument('--voxel', type=float, default=0.12)
+    ap.add_argument('--cell', type=float, default=0.2)
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+
+    pc = o3d.io.read_point_cloud(args.pcd)
+    full = np.asarray(pc.voxel_down_sample(0.05).points)
+    T = np.loadtxt(args.traj)
+    # 궤적에서 너무 먼 점(멀리 보이는 건물 끝, 하늘 잡음)은 뺀다
+    from scipy.spatial import cKDTree
+    d, _ = cKDTree(T[::10, 1:3]).query(full[:, :2])
+    full = full[d < 35]
+    # 들고 걸은 사람 몸(다리 · 팔)이 궤적을 따라 찍혀 장애물이 된다 -> 궤적 0.9 m 안, 바닥보다 위 점은 뺀다
+    tr = T[:, 1:4]
+    dh, ix = cKDTree(tr[:, :2]).query(full[:, :2])
+    body = (dh < 0.9) & (full[:, 2] > tr[ix, 2] - 1.15)
+    full = full[~body]
+    print(f'몸 점 {body.sum():,} 개 뺌')
+    center = np.round(np.median(T[:, 1:4], 0), 2)
+
+    pts = np.asarray(o3d.geometry.PointCloud(o3d.utility.Vector3dVector(full)).voxel_down_sample(args.voxel).points)
+    q = np.round((pts - center) * 100).astype(np.int16)
+    q.tofile(os.path.join(args.out, 'points.bin'))
+
+    # 격자
+    c = args.cell
+    lo = full[:, :2].min(0)
+    ij = np.floor((full[:, :2] - lo) / c).astype(int)
+    W, H = ij.max(0) + 1
+    key = ij[:, 1] * W + ij[:, 0]
+    o = np.lexsort((full[:, 2], key))
+    key_s, z_s = key[o], full[o, 2]
+    starts = np.r_[0, np.nonzero(np.diff(key_s))[0] + 1]
+    counts = np.diff(np.r_[starts, len(key_s)])
+    ground = np.full(W * H, np.nan)
+    ground[key_s[starts]] = z_s[starts + (counts * 0.05).astype(int)]
+    ground = ground.reshape(H, W)
+    # 바닥 높이는 이웃 칸 중앙값으로 다듬음 (벽 칸에 벽 밑동 높이가 잡히는 것 줄이기)
+    g2 = ndimage.generic_filter(np.nan_to_num(ground, nan=1e4), lambda v: np.median(v[v < 1e3]) if np.any(v < 1e3) else np.nan,
+                                size=5, mode='nearest')
+    ground = np.where(np.isfinite(ground), np.minimum(ground, g2 + 0.15), np.nan)
+    rel = full[:, 2] - ground.reshape(-1)[key]
+    obs_pts = (rel > 0.25) & (rel < 1.6)
+    obs = np.bincount(key[obs_pts], minlength=W * H).reshape(H, W) >= 3
+    obs = ndimage.binary_closing(obs, iterations=1)
+    # 바닥 구멍(점이 없는 칸)은 1 m 안 이웃 바닥으로 채움
+    known = np.isfinite(ground)
+    dist, (ii, jj) = ndimage.distance_transform_edt(~known, return_indices=True)
+    fill = ground[ii, jj]
+    ground = np.where(known, ground, np.where(dist * c <= 1.0, fill, np.nan))
+    gcm = np.where(np.isfinite(ground), np.round((ground - center[2]) * 100), -32768).astype(np.int16)
+    with open(os.path.join(args.out, 'grid.bin'), 'wb') as f:
+        f.write(gcm.tobytes())
+        f.write(obs.astype(np.uint8).tobytes())
+
+    # 시작 자리: 머리 위가 트인 곳 (필로티 주차장 같은 지붕 밑이 아닌 곳)
+    ptree = cKDTree(full[:, :2])
+    p0 = T[min(50, len(T) - 1)]
+    def disk_free(x, y, r=0.5):
+        i0, j0 = int((x - lo[0]) / c), int((y - lo[1]) / c)
+        n = int(np.ceil(r / c))
+        return 0 <= i0 - n and i0 + n < W and 0 <= j0 - n and j0 + n < H and not obs[j0 - n:j0 + n + 1, i0 - n:i0 + n + 1].any()
+    blocked = sum(not disk_free(*T[k, 1:3], r=0.35) for k in range(0, len(T), 20))
+    print(f'궤적 위 로봇이 막히는 곳 {blocked} / {len(range(0, len(T), 20))}')
+    for k in range(300, len(T), 10):                    # 처음 흔들기 구간은 건너뜀
+        idx = ptree.query_ball_point(T[k, 1:3], 2.0)
+        if np.sum(full[idx, 2] > T[k, 3] + 1.0) < 5 and disk_free(*T[k, 1:3], r=0.8):
+            p0 = T[k]
+            break
+    from scipy.spatial.transform import Rotation as R
+    fwd = R.from_quat(p0[4:8]).apply([0, 0, 1])          # 라이다 z = 앞 (옆으로 눕힌 장착)
+    meta = {
+        'center': center.tolist(),
+        'points': int(len(q)),
+        'voxel': args.voxel,
+        'grid': {'origin': (lo - center[:2]).tolist(), 'cell': c, 'w': int(W), 'h': int(H)},
+        'start': {'x': float(p0[1] - center[0]), 'y': float(p0[2] - center[1]), 'yaw': float(np.arctan2(fwd[1], fwd[0]))},
+        'path': np.round(T[::20, 1:3] - center[:2], 2).tolist(),
+        'source': 'GLIM 맵 (2026-12-02 낮, 골목 두 바퀴)',
+    }
+    json.dump(meta, open(os.path.join(args.out, 'meta.json'), 'w'))
+    print(f'점 {len(q):,} ({len(q) * 6 / 1e6:.1f} MB), 격자 {W}x{H}, 장애물 칸 {obs.sum():,}, 바닥 칸 {np.isfinite(ground).sum():,}')
+
+
+if __name__ == '__main__':
+    main()

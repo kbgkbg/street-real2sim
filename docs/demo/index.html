@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>street-real2sim 데모</title>
+<meta name="description" content="라이다로 찍은 우리 동네 골목을 브라우저에서 로봇으로 돌아다니기 (WASD)">
+<style>
+  :root { --bg: #0d1014; --fg: #e8ecf1; --dim: #93a0ad; --acc: #ff8a3d; --panel: rgba(13,16,20,0.72); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  canvas { display: block; touch-action: none; }
+  .panel { position: fixed; background: var(--panel); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px 14px; }
+  #info { top: 12px; left: 12px; max-width: min(420px, calc(100vw - 48px)); }
+  #info h1 { font-size: 16px; margin: 0 0 4px; }
+  #info p { margin: 0; color: var(--dim); }
+  #info a { color: var(--acc); text-decoration: none; }
+  #keys { bottom: 12px; left: 12px; color: var(--dim); }
+  #keys b { color: var(--fg); display: inline-block; min-width: 18px; text-align: center; border: 1px solid #3a4450; border-radius: 5px; padding: 0 4px; margin-right: 2px; }
+  #stat { top: 12px; right: 12px; font-variant-numeric: tabular-nums; color: var(--dim); text-align: right; }
+  #stat .v { color: var(--fg); }
+  #load { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; background: var(--bg); z-index: 5; }
+  #load .bar { width: 240px; height: 4px; background: #222a33; border-radius: 2px; overflow: hidden; }
+  #load .bar div { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  #stick { position: fixed; left: 24px; bottom: 24px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.15); display: none; touch-action: none; }
+  #stick div { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,138,61,0.7); }
+  @media (pointer: coarse) { #stick { display: block; } #keys { display: none; } }
+  @media (max-width: 640px) { #info { max-width: calc(100vw - 48px); font-size: 13px; } #stat { top: auto; bottom: 24px; } }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); color: var(--fg); display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="load"><div>라이다 맵 불러오는 중…</div><div class="bar"><div id="prog"></div></div><div id="loadmsg" style="color:var(--dim)"></div></div>
+<div id="info" class="panel">
+  <h1>street-real2sim · 골목 로봇 데모</h1>
+  <p>Mid-360 라이다 + 아이패드로 걸으며 찍은 골목을 GLIM SLAM 으로 맞춘 점구름 위를 로봇으로 돌아다닌다. 벽 · 주차된 차는 라이다 맵에서 뽑은 장애물이라 못 지나간다.
+  <a href="https://github.com/kbgkbg/street-real2sim">GitHub</a></p>
+</div>
+<div id="stat" class="panel">속도 <span class="v" id="spd">0.0</span> m/s<br>주행 <span class="v" id="odo">0</span> m<br><span id="mode">뒤에서 보기</span></div>
+<div id="keys" class="panel"><b>W</b><b>S</b> 앞 · 뒤 &nbsp; <b>A</b><b>D</b> 회전 &nbsp; <b>Shift</b> 빠르게 &nbsp; <b>C</b> 시점 &nbsp; <b>R</b> 처음 자리 &nbsp; 마우스 드래그 둘러보기 · 휠 확대</div>
+<div id="stick"><div></div></div>
+<div id="toast" class="panel"></div>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = id => document.getElementById(id);
+const toast = (msg, ms = 1500) => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', ms); };
+
+async function fetchProgress(url, onp) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' ' + r.status);
+  const total = +r.headers.get('content-length') || 0;
+  if (!r.body || !total) return new Uint8Array(await r.arrayBuffer()).buffer;
+  const reader = r.body.getReader(); const buf = new Uint8Array(total); let n = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; buf.set(value, n); n += value.length; onp(n / total); }
+  return buf.buffer;
+}
+
+const meta = await (await fetch('meta.json', { cache: 'no-cache' })).json();
+const [pbuf, gbuf] = await Promise.all([
+  fetchProgress('points.bin?v=' + meta.points, f => { $('prog').style.width = (f * 100).toFixed(0) + '%'; }),
+  fetch('grid.bin?v=' + meta.points).then(r => r.arrayBuffer()),
+]);
+$('loadmsg').textContent = '점 ' + meta.points.toLocaleString() + '개';
+
+// 좌표: 맵(x 동, y 북, z 위) -> three(x, y 위, z = -맵 y)
+const raw = new Int16Array(pbuf);
+const N = raw.length / 3;
+const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+const G = meta.grid, GW = G.w, GH = G.h;
+const ground = new Int16Array(gbuf, 0, GW * GH), obst = new Uint8Array(gbuf, GW * GH * 2, GW * GH);
+const cellOf = (x, y) => { const i = Math.floor((x - G.origin[0]) / G.cell), j = Math.floor((y - G.origin[1]) / G.cell);
+  return (i < 0 || j < 0 || i >= GW || j >= GH) ? -1 : j * GW + i; };
+const groundAt = (x, y) => { const k = cellOf(x, y); return k < 0 || ground[k] === -32768 ? null : ground[k] / 100; };
+
+// 높이로 색칠 (바닥 기준 상대 높이): 어두운 청회색 바닥 -> 청록 -> 주황 지붕
+const stops = [[-0.3, [0.36, 0.42, 0.50]], [0.3, [0.42, 0.56, 0.68]], [2.5, [0.36, 0.80, 0.82]], [6, [0.95, 0.86, 0.55]], [12, [1.0, 0.62, 0.32]]];
+function ramp(h) {
+  if (h <= stops[0][0]) return stops[0][1];
+  for (let s = 1; s < stops.length; s++) if (h < stops[s][0]) {
+    const [h0, c0] = stops[s - 1], [h1, c1] = stops[s], t = (h - h0) / (h1 - h0);
+    return [c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t, c0[2] + (c1[2] - c0[2]) * t];
+  }
+  return stops[stops.length - 1][1];
+}
+for (let k = 0; k < N; k++) {
+  const x = raw[3 * k] / 100, y = raw[3 * k + 1] / 100, z = raw[3 * k + 2] / 100;
+  pos[3 * k] = x; pos[3 * k + 1] = z; pos[3 * k + 2] = -y;
+  const g = groundAt(x, y);
+  const c = ramp(z - (g === null ? -1.4 : g));
+  const shade = 0.85 + 0.15 * Math.sin(k * 12.9898);     // 살짝 얼룩 (점 구분)
+  col[3 * k] = c[0] * shade; col[3 * k + 1] = c[1] * shade; col[3 * k + 2] = c[2] * shade;
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1014);
+scene.fog = new THREE.Fog(0x0d1014, 60, 160);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 400);
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.045, vertexColors: true, sizeAttenuation: true })));
+
+// 걸은 경로
+const pathPts = meta.path.map(([x, y]) => { const g = groundAt(x, y); return new THREE.Vector3(x, (g ?? -1.4) + 0.03, -y); });
+scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pathPts),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25 })));
+
+// 로봇: 바퀴 달린 작은 차 + 위에 라이다
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x202830, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(20, 40, 10); scene.add(sun);
+const robot = new THREE.Group();
+const mat = (c, e = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.1, emissive: e ? c : 0, emissiveIntensity: e });
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.2, 0.44), mat(0x2b3138)); body.position.y = 0.2; robot.add(body);
+const deck = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.36), mat(0xff8a3d)); deck.position.y = 0.32; robot.add(deck);
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.25), mat(0x9aa4ae)); mast.position.set(0.12, 0.46, 0); robot.add(mast);
+const lidar = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.065, 24), mat(0x111418)); lidar.position.set(0.12, 0.61, 0); robot.add(lidar);
+const dome = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x3a4048)); dome.position.set(0.12, 0.64, 0); robot.add(dome);
+for (const [x, z] of [[0.2, 0.25], [0.2, -0.25], [-0.2, 0.25], [-0.2, -0.25]]) {
+  const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.07, 20), mat(0x15181c)); w.rotation.x = Math.PI / 2; w.position.set(x, 0.1, z); robot.add(w);
+}
+for (const z of [0.12, -0.12]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.04, 0.07), mat(0xfff2c0, 2)); l.position.set(0.315, 0.22, z); robot.add(l); }
+const beam = new THREE.SpotLight(0xfff2c0, 30, 18, 0.5, 0.6); beam.position.set(0.3, 0.3, 0); beam.target.position.set(3, 0, 0); robot.add(beam, beam.target);
+scene.add(robot);
+
+// 상태
+const st = { x: meta.start.x, y: meta.start.y, yaw: meta.start.yaw, z: groundAt(meta.start.x, meta.start.y) ?? -1.4, v: 0, w: 0, odo: 0 };
+const R = 0.32, STEP = 0.3;
+function free(x, y, zNow) {
+  for (const [dx, dy] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R], [R * 0.7, R * 0.7], [-R * 0.7, R * 0.7], [R * 0.7, -R * 0.7], [-R * 0.7, -R * 0.7]]) {
+    const k = cellOf(x + dx, y + dy);
+    if (k < 0 || obst[k] || ground[k] === -32768) return false;
+    if (Math.abs(ground[k] / 100 - zNow) > STEP) return false;
+  }
+  return true;
+}
+
+window.__demo = { st, free, groundAt, cellOf, meta, obst, ground };   // 콘솔에서 상태 보기용
+const keys = new Set();
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'KeyC') { cam.top = !cam.top; $('mode').textContent = cam.top ? '위에서 보기' : '뒤에서 보기'; }
+  if (e.code === 'KeyR') { Object.assign(st, { x: meta.start.x, y: meta.start.y, yaw: meta.start.yaw, v: 0 }); toast('처음 자리'); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+// 카메라: 로봇 뒤에서 따라감. 드래그로 둘러보기, 휠로 거리
+const cam = { orbit: 0, pitch: 0.35, dist: 6.5, top: false };
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!drag) return;
+  cam.orbit -= (e.clientX - drag.x) * 0.006; cam.pitch = Math.min(1.45, Math.max(0.08, cam.pitch + (e.clientY - drag.y) * 0.004));
+  drag = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointerup', () => { drag = null; });
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(60, Math.max(2, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+
+// 터치 조이스틱
+const stick = $('stick'), knob = stick.firstElementChild; const joy = { x: 0, y: 0 };
+function joyMove(e) {
+  const r = stick.getBoundingClientRect(); let dx = e.clientX - (r.left + 60), dy = e.clientY - (r.top + 60);
+  const m = Math.hypot(dx, dy); if (m > 50) { dx *= 50 / m; dy *= 50 / m; }
+  joy.x = dx / 50; joy.y = -dy / 50; knob.style.left = 40 + dx + 'px'; knob.style.top = 40 + dy + 'px';
+}
+stick.addEventListener('pointerdown', e => { stick.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
+stick.addEventListener('pointermove', e => { if (stick.hasPointerCapture(e.pointerId)) joyMove(e); });
+stick.addEventListener('pointerup', () => { joy.x = joy.y = 0; knob.style.left = knob.style.top = '40px'; });
+
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const clock = new THREE.Clock();
+const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+let first = true, bumpT = 0;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const fast = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  let fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + joy.y;
+  let turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - joy.x;
+  fwd = Math.max(-1, Math.min(1, fwd)); turn = Math.max(-1, Math.min(1, turn));
+  const vmax = fast ? 4.5 : 2.0;
+  st.v += (fwd * vmax - st.v) * Math.min(1, dt * 4);
+  st.w += (turn * 1.8 - st.w) * Math.min(1, dt * 8);
+  st.yaw += st.w * dt;
+  const nx = st.x + Math.cos(st.yaw) * st.v * dt, ny = st.y + Math.sin(st.yaw) * st.v * dt;
+  if (free(nx, ny, st.z)) { st.odo += Math.hypot(nx - st.x, ny - st.y); st.x = nx; st.y = ny; }
+  else if (free(nx, st.y, st.z)) { st.x = nx; }            // 벽을 따라 미끄러지기
+  else if (free(st.x, ny, st.z)) { st.y = ny; }
+  else if (Math.abs(st.v) > 0.3) { st.v *= -0.2; if (performance.now() - bumpT > 800) { bumpT = performance.now(); toast('쿵! 장애물'); } }
+  const g = groundAt(st.x, st.y); if (g !== null) st.z += (g - st.z) * Math.min(1, dt * 10);
+
+  robot.position.set(st.x, st.z, -st.y); robot.rotation.y = st.yaw;
+  const yawC = st.yaw + Math.PI + cam.orbit;
+  if (cam.top) { camPos.set(st.x, st.z + 45, -st.y + 0.01); look.set(st.x, st.z, -st.y); }
+  else {
+    const h = Math.sin(cam.pitch) * cam.dist, r = Math.cos(cam.pitch) * cam.dist;
+    camPos.set(st.x + Math.cos(yawC) * r, st.z + 0.6 + h, -(st.y + Math.sin(yawC) * r));
+    look.set(st.x, st.z + 0.6, -st.y);
+  }
+  if (first) { camera.position.copy(camPos); first = false; } else camera.position.lerp(camPos, Math.min(1, dt * 6));
+  camera.lookAt(look);
+  renderer.render(scene, camera);
+  $('spd').textContent = Math.abs(st.v).toFixed(1); $('odo').textContent = st.odo.toFixed(0);
+  requestAnimationFrame(tick);
+}
+$('load').style.display = 'none';
+tick();
+</script>
+</body>
+</html>

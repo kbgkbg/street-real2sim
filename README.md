@@ -1,6 +1,6 @@
-# livox_ws: 셀룰러 원격 라이다 매핑 → 3DGS → Isaac Sim 디지털 트윈
+# street-real2sim: 라이다와 아이패드로 우리 동네를 Isaac Sim 에 넣기
 
-Livox Mid-360 라이다 하나와 아이패드만 들고 걸어 다니면서 동네를 찍고, 집 워크스테이션에서 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 돌아다닐 수 있는 장면**까지 만드는 프로젝트.
+라이다(Livox Mid-360) 하나와 아이패드만 들고 동네를 걸어 다니며 찍으면, 집 워크스테이션이 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 로봇이 돌아다닐 수 있는 장면**(보이는 3DGS + 라이다로 만든 충돌 메시)으로 만든다.
 
 - 현장에는 PC 가 없다. 아이패드 앱이 라이다 패킷을 **셀룰러 + Tailscale** 로 집 워크스테이션에 그대로 중계한다.
 - 워크스테이션은 **수정하지 않은** Livox 드라이버가 라이다가 직결된 것처럼 붙는다. SLAM 과 맵이 실시간으로 돌고, 맵은 아이패드 화면에 다시 보인다.

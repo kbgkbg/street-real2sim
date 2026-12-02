@@ -9,13 +9,9 @@ struct MapTab: View {
     @State private var reloadToken = 0
 
     var body: some View {
-        ZStack(alignment: .top) {
-            if let url {
-                MapWebView(url: url, reloadToken: reloadToken)
-                    .ignoresSafeArea(edges: .bottom)
-            } else {
-                Text("워크스테이션 IP 를 확인하세요").foregroundStyle(.secondary)
-            }
+        // 중계 상태 막대를 위에 두고 웹뷰는 그 아래부터 시작한다.
+        // (v7 까지는 막대가 웹뷰 위에 겹쳐서, 뷰어 첫 줄 "매핑 중" / "SLAM 출력 없음" 경고가 가려졌다)
+        VStack(spacing: 0) {
             // 맵을 보는 동안에도 중계 상태가 보이게
             HStack(spacing: 10) {
                 Circle().fill(relay.running ? Color.green : Color.gray).frame(width: 8, height: 8)
@@ -34,6 +30,14 @@ struct MapTab: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial)
+
+            if let url {
+                MapWebView(url: url, reloadToken: reloadToken)
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                Text("워크스테이션 IP 를 확인하세요").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 }
@@ -49,6 +53,7 @@ struct MapWebView: UIViewRepresentable {
         web.navigationDelegate = context.coordinator
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never   // 웹 페이지가 위 막대 밑으로 밀려 들어가지 않게
         web.isOpaque = false
         web.backgroundColor = UIColor(red: 0.063, green: 0.075, blue: 0.09, alpha: 1)
         context.coordinator.load(web, url)

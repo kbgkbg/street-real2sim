@@ -1,12 +1,18 @@
 # street-real2sim: 라이다와 아이패드로 우리 동네를 Isaac Sim 에 넣기
 
+<p align="center">
+  <a href="https://kbgkbg.github.io/street-real2sim/demo/"><img src="https://img.shields.io/badge/%E2%96%B6%20TRY%20ME-%EB%B8%8C%EB%9D%BC%EC%9A%B0%EC%A0%80%EC%97%90%EC%84%9C%20%EB%A1%9C%EB%B4%87%20%EB%AA%B0%EA%B8%B0%20(WASD)-ff6a00?style=for-the-badge" alt="TRY ME: 브라우저에서 로봇 몰기"></a>
+</p>
+<p align="center">
+  <a href="https://kbgkbg.github.io/street-real2sim/demo/"><img src="docs/img/demo_preview.jpg" width="720" alt="웹 데모: 3DGS 골목 위의 로봇"></a><br>
+  <sub>설치 없이 브라우저에서 바로. 3DGRUT 로 학습한 골목(3DGS) 위를 WASD(폰은 조이스틱)로 달린다. 벽 · 주차된 차에 막힌다.</sub>
+</p>
+
 라이다(Livox Mid-360) 하나와 아이패드만 들고 동네를 걸어 다니며 찍으면, 집 워크스테이션이 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 로봇이 돌아다닐 수 있는 장면**(보이는 3DGS + 라이다로 만든 충돌 메시)으로 만든다.
 
 - 노트북이 없어서 집에 있던 아이패드를 현장 장비로 썼다. 아이패드 앱이 라이다 패킷을 **셀룰러 + Tailscale** 로 집 워크스테이션에 그대로 중계한다.
 - 워크스테이션은 **수정하지 않은** Livox 드라이버가 라이다가 직결된 것처럼 붙는다. SLAM 과 맵이 실시간으로 돌고, 맵은 아이패드 화면에 다시 보인다.
 - 아이패드는 동시에 사진 · ARKit 자세 · 기압계 · GPS 를 기록한다. 집에 와서 라이다 궤적과 합쳐 3DGS 를 학습한다.
-
-**▶ [브라우저에서 로봇으로 골목 돌아다니기 (WASD)](https://kbgkbg.github.io/street-real2sim/demo/)**: 3DGRUT 로 학습한 3DGS 골목(8구역, 가우시안 320만 개) 위를 로봇으로 달린다. 충돌은 라이다 맵(벽 · 바닥)에 라이다가 못 본 곳을 3DGS 로 메운 장애물 격자.
 
 ```
  현장                                       집 워크스테이션

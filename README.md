@@ -57,6 +57,14 @@
 - **집 워크스테이션**: Ubuntu 24.04, ROS 2 Jazzy, NVIDIA GPU 한 장
 - 카메라 위치(라이다 IMU 기준, 실측): `CAM_T="0.05 0.062 -0.105"` m
 
+## 아이패드 앱 (LivoxRelay)
+
+| 중계 설정 | 중계 중 (라이다 · 기압 · GPS 상태) | 3DGS 촬영 (노출 · 화이트밸런스 고정) |
+| --- | --- | --- |
+| ![중계 설정](docs/img/ipad_relay_settings.png) | ![중계 중](docs/img/ipad_relay_running.png) | ![촬영](docs/img/ipad_capture.png) |
+
+시뮬레이터 화면이라 라이다 · 기압계 · ARKit 값은 비어 있다. 워크스테이션 주소는 예시.
+
 ## 폴더
 
 | 폴더 | 내용 | 자세한 설명 |

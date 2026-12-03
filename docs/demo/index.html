@@ -164,7 +164,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const fwd = Math.max(-1, Math.min(1, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + joy.y));
   const turn = Math.max(-1, Math.min(1, (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0) - joy.x));
-  const vmax = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6 : 4;     // 기본 4 m/s, Shift 6 m/s
+  const vmax = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 6 : 3;     // 기본 3 m/s, Shift 6 m/s
   st.v += (fwd * vmax - st.v) * Math.min(1, dt * 4);
   const steer = fwd < -0.1 ? -turn : turn;      // 후진할 땐 핸들 방향을 뒤집어서 S+D = 오른쪽 뒤로 (자동차처럼)
   st.w += (steer * 1.7 - st.w) * Math.min(1, dt * 8);

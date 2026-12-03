@@ -20,6 +20,7 @@ scene_parts.usdc
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
 | 4 | 충돌 메시: GLIM 전체 맵(4 cm 복셀)에서 들고 걸은 사람 몸 제거 → 법선을 본 라이다 쪽으로 → Poisson depth 11 → 점에서 12 cm 넘게 떨어진 면 제거 → 150만 삼각형 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/build_collision_mesh.py` (처음엔 `export_isaac.py`) |
 | 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
+| 4c | 유령 지우기: 실제 라이다 레이로 맵의 10 cm 칸마다 '맞음 / 뚫고 지나감'을 30초 단위로 세어, 잠깐만 맞고 다른 시간대엔 뚫린 칸(떠난 차 · 지나간 사람)의 점을 지움(2.1%). 남은 것 중 도로 위인데 3DGS 에 아무것도 안 보이는 칸(970칸)의 로봇 높이 삼각형(6,430개)도 지움 | `gs/tools/remove_dynamic.py`, `build_web_demo.py --ghost-out`, `clear_walked_path.py ... ghost.npz` |
 | 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
 | 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
@@ -98,6 +99,7 @@ gs/.venv/bin/python gs/tools/lidar_twin_check.py report <출력>
 | 출발 2.8 m 앞에서 멈춤 | 라이다 메시에 걸은 길 바닥이 없음 (들고 걸은 사람 발밑은 라이다가 바닥을 거의 못 봄) | 웹 데모의 스무딩한 바닥 격자를 충돌 바닥(높이장)으로 깜 |
 | 출발점 근처 좁은 길에서 8곳 막힘 | 들고 걸은 사람 몸이 찍혀 걸은 길 위에 벽 같은 면 | `clear_walked_path.py` 로 1,122 삼각형 지움 |
 | 평평한 곳에서 막힘 | 바닥 두 겹(라이다 바닥 + 스무딩 바닥, 약 10 cm 차) 중 낮은 쪽에 맞춘 몸통이 옆의 높은 바닥에 걸림 | 네 모서리 중 가장 높은 바닥 + 몸통을 바닥 위 25 cm 부터 |
+| 도로 한가운데 허공에 박힘 | 첫 바퀴엔 있다 떠난 차 · 지나간 차가 충돌 메시에 남음 (3DGS 엔 안 보임) | 4c 유령 지우기 |
 | 간판 · 차양 밑에서 막힘 | 바닥 레이를 1.5 m 위에서 쏴서 1.4 m 높이 간판을 바닥으로 읽음 | 턱 한계 바로 위(0.45 m)에서 쏨, 시작 바닥은 가장 아래 면 |
 
 ## 막혔던 것

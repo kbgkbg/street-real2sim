@@ -5,7 +5,7 @@
 </p>
 <p align="center">
   <a href="https://kbgkbg.github.io/street-real2sim/demo/"><img src="docs/img/demo_preview.jpg" width="720" alt="웹 데모: 3DGS 골목 위의 로봇"></a><br>
-  <sub>3DGRUT 로 학습한 골목(3DGS) 위를 WASD(폰은 조이스틱)로 달린다. 벽 · 주차된 차에 막힌다.<br>브라우저용이라 가우시안을 PC 63% · 폰 28% 로 줄였고 그리는 방식도 달라서, Isaac Sim 보다 거칠다.</sub>
+  <sub>3DGRUT 로 학습한 골목(3DGS) 위를 WASD(폰은 조이스틱)로 달린다. 벽 · 주차된 차에 막힌다.<br>웹용으로 가볍게 줄인 판: 가우시안 28% 만, 색은 기본색만 (Isaac Sim 에는 전부).</sub>
 </p>
 
 라이다(Livox Mid-360s) 하나와 아이패드만 들고 동네를 걸어 다니며 찍으면, 집 워크스테이션이 SLAM · 3D Gaussian Splatting 을 돌려 **Isaac Sim 에서 로봇이 돌아다닐 수 있는 장면**(보이는 3DGS + 라이다로 만든 충돌 메시)으로 만든다.

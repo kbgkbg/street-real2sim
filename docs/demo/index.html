@@ -61,9 +61,7 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 4
 scene.add(new SparkRenderer({ renderer }));
 
 // 3DGS 구역: 시작 자리에서 가까운 것부터 하나씩
-// PC 는 고화질 .spz (구역당 90만 개 + 방향 따라 바뀌는 색), 폰은 가벼운 .splat (구역당 40만 개)
-const HQ = !matchMedia('(pointer: coarse)').matches && meta.splats_hq && !/[?&]lq\b/.test(location.search);
-const order = [...(HQ ? meta.splats_hq : meta.splats)].sort((a, b) =>
+const order = [...meta.splats].sort((a, b) =>
   Math.hypot(a.center[0] - meta.start.x, a.center[1] - meta.start.y) - Math.hypot(b.center[0] - meta.start.x, b.center[1] - meta.start.y));
 (async () => {
   for (let i = 0; i < order.length; i++) {

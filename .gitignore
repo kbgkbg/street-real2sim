@@ -40,3 +40,6 @@ DepthCapture_*
 
 # 로컬 도구 설정
 .claude/
+
+# 웹 데모 빌드가 만들지만 쓰지 않는 점구름
+docs/demo/points.bin

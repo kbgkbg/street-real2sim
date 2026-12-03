@@ -22,6 +22,7 @@ scene_parts.usdc
 | 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
 | 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 4c | 유령 지우기: 실제 라이다 레이로 맵의 10 cm 칸마다 '맞음 / 뚫고 지나감'을 30초 단위로 세어, 잠깐만 맞고 다른 시간대엔 뚫린 칸(떠난 차 · 지나간 사람)의 점을 지움(2.1%). 남은 것 중 도로 위인데 3DGS 에 아무것도 안 보이는 칸(970칸)의 로봇 높이 삼각형(6,430개)도 지움 | `gs/tools/remove_dynamic.py`, `build_web_demo.py --ghost-out`, `clear_walked_path.py ... ghost.npz` |
+| 4d | 그래도 박히는 곳은 손으로: Blender 로 `collision.ply` 를 열어 면을 지우고 내보내면, 지운 삼각형을 찾아 충돌 USD · 웹 데모 격자 · 메운 상자에 반영 (아래 '손으로 지우기') | `gs/tools/apply_manual_erase.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
 | 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
 | 8 | 로봇 몰기: WASD 로 바퀴 로봇을 몰면 충돌 메시에 막힌다. `--auto` 는 걸은 경로를 자동으로 따라가며 막히는 곳을 센다 | `gs/tools/isaac_drive.py` |
@@ -99,8 +100,24 @@ gs/.venv/bin/python gs/tools/lidar_twin_check.py report <출력>
 | 출발 2.8 m 앞에서 멈춤 | 라이다 메시에 걸은 길 바닥이 없음 (들고 걸은 사람 발밑은 라이다가 바닥을 거의 못 봄) | 웹 데모의 스무딩한 바닥 격자를 충돌 바닥(높이장)으로 깜 |
 | 출발점 근처 좁은 길에서 8곳 막힘 | 들고 걸은 사람 몸이 찍혀 걸은 길 위에 벽 같은 면 | `clear_walked_path.py` 로 1,122 삼각형 지움 |
 | 평평한 곳에서 막힘 | 바닥 두 겹(라이다 바닥 + 스무딩 바닥, 약 10 cm 차) 중 낮은 쪽에 맞춘 몸통이 옆의 높은 바닥에 걸림 | 네 모서리 중 가장 높은 바닥 + 몸통을 바닥 위 25 cm 부터 |
-| 도로 한가운데 허공에 박힘 | 첫 바퀴엔 있다 떠난 차 · 지나간 차가 충돌 메시에 남음 (3DGS 엔 안 보임) | 4c 유령 지우기 |
+| 도로 한가운데 허공에 박힘 | 첫 바퀴엔 있다 떠난 차 · 지나간 차가 충돌 메시에 남음 (3DGS 엔 안 보임) | 4c 유령 지우기, 남은 몇 곳은 4d Blender 로 손으로 |
 | 간판 · 차양 밑에서 막힘 | 바닥 레이를 1.5 m 위에서 쏴서 1.4 m 높이 간판을 바닥으로 읽음 | 턱 한계 바로 위(0.45 m)에서 쏨, 시작 바닥은 가장 아래 면 |
+
+### 손으로 지우기 (Blender)
+
+자동 규칙에 안 걸리고 계속 박히는 곳은 직접 지운다. Isaac Sim 에는 메시 면 편집이 없어서 Blender 를 쓴다.
+
+1. Isaac 에서 박힌 곳 확인: Stage 패널에서 `LidarCollision`(라이다 메시) · `GaussianCollision`(메운 상자 · 바닥) 눈 아이콘을 켜서 보이게, `World/Robot` 의 Translate 로 좌표를 적는다.
+2. Blender: File → Import → Stanford PLY 로 `isaac/collision.ply` (좌표 그대로, Z 위). N 패널 3D Cursor 에 좌표 → View → Align View → Center View to Cursor. Shift + ` 걷기 모드(WASD)가 편하다.
+3. 편집 모드(Tab) → 3(면) → Alt+Z(X-ray) → 옆에서 보며 B 박스 선택, 바닥은 Ctrl+B 로 빼기 → X → Faces. Alt+B 로 주변만 남기면 보기 편하다.
+4. File → Export → Stanford PLY 로 `collision.ply` 에 저장, 그리고:
+
+```bash
+gs/.venv/bin/python gs/tools/apply_manual_erase.py gs/runs/<세션>/isaac gs/runs/<세션>/isaac/collision.ply docs/demo
+~/env_isaacsim/bin/python gs/tools/isaac_scene.py gs/runs/<세션> "gs/runs/<세션>/isaac/part_*.usdc" scene_parts.usdc
+```
+
+![Blender 로 유령 지우기](img/blender_manual_erase.jpg)
 
 ## 막혔던 것
 

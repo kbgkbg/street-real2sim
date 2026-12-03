@@ -36,7 +36,6 @@
 | SLAM (GLIM) | 두 바퀴 사이 차이 중앙값: 높이 2.0 cm, 수평 2.5 cm, 각도 0.22° (같은 데이터에서 FAST-LIO 는 곧은 골목에서 미끄러지고 높이 -73 m 까지 무너짐) |
 | 시간 맞추기 | 아이패드 IMU 와 Mid-360 IMU 회전 속도 상호상관: 866초 구간 상관 0.9986, 벽시계 어림보다 38 ms 보정 |
 | SfM (COLMAP) | 사진 2,741장 중 2,735장, 3D 점 595,051개, 재투영 오차 0.74 px, SLAM 자세를 중앙 5 cm · 0.58° 다듬음 |
-| SfM 번들 조정 | 직접 빌드한 CUDA Ceres(cuDSS): 사진 2,741장 20회 반복 237 s (CPU 직접 분해 2,480 s) |
 | 3DGS | 8구역 나눠 학습. 3DGRUT(3DGRT) 구역별 PSNR 21~22 dB, 같은 구역 gsplat 19 dB 대비 Isaac Sim 에서 확실히 선명 |
 | Isaac Sim 6.1 | 구역별 3DGS 프림 + 라이다 맵 충돌 메시 + DomeLight 한 파일 (`scene_parts.usdc`) |
 | 디지털 트윈 검증 | 실제 라이다 레이 16만 개를 트윈 안에서 같은 자리 · 같은 방향으로 다시 쏨: 99% 가 맞고 거리 차 중앙값 2.6 cm, 10 cm 안 82% ([자세히](docs/ISAAC.md)) |
@@ -95,7 +94,7 @@ SLAM=fastlio ~/livox_ws/run_field.sh
 
 ![FAST-LIO 대 GLIM](docs/img/slam_fastlio_vs_glim.jpg)
 
-## 3. 사진을 라이다에 맞추기: 시간 · 위치 · 자세
+## 3. 사진을 라이다에 맞추기: 시간 · 카메라 위치
 
 ### 아이패드 IMU 와 Mid-360 IMU 시간 맞추기
 
@@ -107,11 +106,13 @@ SLAM=fastlio ~/livox_ws/run_field.sh
 
 12-02 녹화 결과: 866초 구간에서 상관 **0.9986**. 벽시계로 어림한 값과 **38 ms** 차이가 났다 (걸을 때 약 5 cm, 초당 60° 로 돌 때 약 2° 어긋날 만큼). 맞춘 뒤 두 IMU 회전 속도 차이 중앙값 0.027 rad/s, 카메라-라이다 회전 hand-eye 오차 중앙값 0.73°. 합성 데이터 시험에서는 시간차 오차 0.05~0.24 ms.
 
+## 4. 3DGS 학습 (3DGRUT)
+
 ### 사진 자세 다듬기 (COLMAP SfM)
 
-SLAM 궤적으로 사진마다 자세를 먼저 주고, COLMAP 으로 GPU SIFT · 매칭 → SLAM 자세를 사전값으로 삼각측량 + 번들 조정. 사진 2,741장 중 2,735장이 붙고 재투영 오차 0.74 px, SLAM 자세를 중앙 5 cm · 0.58° 다듬었다. 번들 조정은 CUDA Ceres(cuDSS)를 직접 빌드해 CPU 보다 약 10배 빠르게.
+SLAM 궤적으로 사진마다 자세를 먼저 주고, COLMAP 으로 GPU SIFT · 매칭 → SLAM 자세를 사전값으로 삼각측량해 자세를 다듬는다. 사진 2,741장 중 2,735장이 붙고 재투영 오차 0.74 px, SLAM 자세를 중앙 5 cm · 0.58° 다듬었다.
 
-## 4. 3DGS 학습 (3DGRUT)
+### 구역 나눠 학습
 
 거리 전체를 한 번에 학습하면 뭉개져서(14 dB) 카메라 위치로 8구역을 나눠 학습했다. 구역별 PSNR 21~22 dB, 가우시안 1,136만 개.
 
@@ -144,7 +145,7 @@ SLAM 궤적으로 사진마다 자세를 먼저 주고, COLMAP 으로 GPU SIFT �
 | 4 map | GLIM 궤적으로 라이다 점을 쌓은 맵 (3DGS 시작 점, 충돌 메시) | `gs/tools/check_map.py` |
 | 5 sync | 사진-라이다 시간차 (두 IMU 회전 속도 상호상관) + 카메라-라이다 회전 | `gs/tools/calib_sync.py` |
 | 6 dataset | 사진마다 자세, 흔들린 사진 제외, 아래쪽 장비 가림 잘라 냄 | `gs/tools/export_dataset.py` |
-| 7 sfm | COLMAP: GPU SIFT, 순서 + 8 m 안 짝만 GPU 매칭, SLAM 자세를 사전값으로 삼각측량 + 번들 조정 (GPU). 사진 2,735장, 점 59만 개, 재투영 0.74 px | `gs/tools/sfm_refine.py` |
+| 7 sfm | COLMAP: GPU SIFT, 순서 + 8 m 안 짝만 GPU 매칭, SLAM 자세를 사전값으로 삼각측량. 사진 2,735장, 점 59만 개, 재투영 0.74 px | `gs/tools/sfm_refine.py` |
 | 8 train | 카메라 위치 k-means 로 구역 나눠 학습. 기본 3DGRUT, `TRAINER=gsplat` 도 가능 | `gs/tools/train_chunks_3dgrut.py`, `train_chunks.py` |
 | 9 isaac | 충돌 메시 + 구역별 3DGS 프림 + 조명 → `scene_parts.usdc` ([자세히](docs/ISAAC.md)) | `gs/tools/export_isaac.py`, `isaac_scene.py` |
 

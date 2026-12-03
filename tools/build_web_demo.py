@@ -24,6 +24,7 @@ def main():
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--voxel', type=float, default=0.12)
     ap.add_argument('--cell', type=float, default=0.2)
+    ap.add_argument('--ghost-out', default=None, help='도로 위 "안 보이는 장애물" 칸을 npz 로 (Isaac 충돌 메시에서도 지우려고)')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -102,6 +103,22 @@ def main():
         gsize = np.bincount(glab.ravel()); gsize[0] = 0
         gobs &= ~(road & (gsize[glab] < 20))
         print(f'3DGS 장애물 칸 {gobs.sum():,} (그중 라이다에 없던 칸 {(gobs & ~obs).sum():,})')
+        # 도로 위에서 3DGS 에 아무것도 안 보이는 장애물은 지운다 ('허공에 박힘'): 라이다 맵에만 남은 유령
+        # (첫 바퀴엔 있다 떠난 차, 지나간 차 · 사람, 메시 잡음). 로봇 높이(0.3~1.6 m)에 불투명 가우시안이 3x3 칸 안에 3개 이상이면 '보임'
+        sup_sel = (rec['c'][:, 3] >= 100)
+        sp_ = rec['p'][sup_sel].astype(np.float64) + center
+        sij = np.floor((sp_[:, :2] - lo) / c).astype(int)
+        sin_ = (sij[:, 0] >= 0) & (sij[:, 1] >= 0) & (sij[:, 0] < W) & (sij[:, 1] < H)
+        sp_, sij = sp_[sin_], sij[sin_]
+        srel = sp_[:, 2] - ground[sij[:, 1], sij[:, 0]]
+        band = (srel > 0.3) & (srel < 1.6)
+        seen = np.zeros((H, W)); np.add.at(seen, (sij[band, 1], sij[band, 0]), 1)
+        seen = ndimage.maximum_filter(seen, 3) >= 3
+        ghost = road & obs & ~seen
+        print(f'도로 위 안 보이는 장애물(유령) {ghost.sum():,} 칸 지움')
+        obs &= ~ghost
+        if args.ghost_out:
+            np.savez(args.ghost_out, ghost=ghost, ground=ground, lo=lo, cell=c)
         obs |= gobs
     obs = ndimage.binary_closing(obs, iterations=1)
     # 작은 장애물 조각(0.2 m 칸 3개 미만)은 잡음으로 보고 뺀다

@@ -36,6 +36,12 @@ F0 = np.asarray(m.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
 c0 = P0[F0].mean(1)
 del m, st                                                # 같은 파일을 다시 써야 해서 열린 레이어를 놓음
 new = o3d.io.read_triangle_mesh(edited)
+# Blender 의 기본 큐브(원점의 2 m 상자)가 같이 내보내지면 원점에 벽이 생긴다 (실제로 겪음): 꼭짓점이 모두 ±1 인 삼각형은 뺀다
+cube = np.all(np.isclose(np.abs(np.asarray(new.vertices)), 1.0, atol=1e-5), axis=1)
+ct = cube[np.asarray(new.triangles)].all(1)
+if ct.any():
+    print(f'Blender 기본 큐브 삼각형 {int(ct.sum())} 개 뺌 (내보낼 때 Selected Only 를 켜면 안 생김)')
+    new.remove_triangles_by_mask(ct); new.remove_unreferenced_vertices()
 c1 = np.asarray(new.vertices)[np.asarray(new.triangles)].mean(1)
 d, _ = cKDTree(c1).query(c0)
 gone = c0[d > 1e-3]

@@ -263,6 +263,7 @@
 - Isaac Sim 은 메시 면을 골라 지우는 편집이 없다. 그래서 Isaac 에서 박힌 자리 좌표만 보고(Stage 에서 `LidarCollision` 눈 아이콘 켜기, `World/Robot` 의 Translate) Blender 로 `collision.ply` 를 열어 면을 직접 지웠다.
   - 걷기 모드(Shift + `)로 그 자리까지 가서, 옆에서 보며 박스 선택(B, X-ray 켜고), 바닥은 Ctrl+B 로 선택에서 빼고, X → Faces.
 - `apply_manual_erase.py`: 지우기 전 메시와 Blender 가 내보낸 PLY 를 삼각형 중심으로 비교해 **지운 삼각형 648 개**를 찾고, 충돌 USD 를 바꾸고, 같은 자리 웹 데모 충돌 격자 46 칸도 비움. 원래 파일은 `manual_backup/` 에, 지운 자리는 `manual_erase.npy` 에 남긴다.
+- 처음 반영했더니 자동 주행이 출발점 근처에서 7번 막혔다: Blender 의 **기본 큐브(원점의 2 m 상자)가 같이 내보내져** 원점에 벽이 생긴 것. 막힌 좌표가 모두 ±1.35 m 안이라 바로 알아봄. 꼭짓점이 전부 ±1 인 삼각형을 걸러내게 함.
 
 ![Blender 로 충돌 메시의 유령을 손으로 지우기 (주황 = 지울 면)](img/blender_manual_erase.jpg)
 

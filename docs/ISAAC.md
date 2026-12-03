@@ -20,7 +20,7 @@ scene_parts.usdc
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
 | 4 | 충돌 메시: GLIM 전체 맵(4 cm 복셀)에서 들고 걸은 사람 몸 제거 → 법선을 본 라이다 쪽으로 → Poisson depth 11 → 점에서 12 cm 넘게 떨어진 면 제거 → 150만 삼각형 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/build_collision_mesh.py` (처음엔 `export_isaac.py`) |
 | 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
-| 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
+| 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3\~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 4c | 유령 지우기: 실제 라이다 레이로 맵의 10 cm 칸마다 '맞음 / 뚫고 지나감'을 30초 단위로 세어, 잠깐만 맞고 다른 시간대엔 뚫린 칸(떠난 차 · 지나간 사람)의 점을 지움(2.1%). 남은 것 중 도로 위인데 3DGS 에 아무것도 안 보이는 칸(970칸)의 로봇 높이 삼각형(6,430개)도 지움 | `gs/tools/remove_dynamic.py`, `build_web_demo.py --ghost-out`, `clear_walked_path.py ... ghost.npz` |
 | 4d | 그래도 박히는 곳은 손으로: Blender 로 `collision.ply` 를 열어 면을 지우고 내보내면, 지운 삼각형을 찾아 충돌 USD · 웹 데모 격자 · 메운 상자에 반영 (아래 '손으로 지우기') | `gs/tools/apply_manual_erase.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
@@ -70,7 +70,7 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/
 | 10 cm 안 | 69.7% | **82.5%** |
 | 빈 곳을 메운 상자 | 14,487 칸 | 3,072 칸 |
 | 바닥 (0.3 m 아래) 중앙값 | 4.6 cm | 2.0 cm |
-| 로봇 높이 (0.3~2 m) 중앙값 | 41 cm | 5.8 cm |
+| 로봇 높이 (0.3\~2 m) 중앙값 | 41 cm | 5.8 cm |
 
 - 첫 검증에서 라이다 메시 자체는 중앙값 4 cm 로 정확했는데, 메시가 성겨서 생긴 빈 곳을 메운 0.2 m 상자가 76 cm 로 크게 틀렸다 → 메시를 다시 만듦 (`build_collision_mesh.py`): 전체 맵에서 들고 걸은 사람 몸을 먼저 지우고, 법선을 '그 점을 본 라이다 위치' 쪽으로 (예전엔 50 m 하늘 쪽이라 벽 법선이 엉망), Poisson depth 11.
 - 남은 오차: 레이의 약 7% 는 트윈이 실제보다 먼저 막는다 (주로 로봇 높이 1 m 안팎). 녹화 중 움직인 차 · 사람이 다른 바퀴에서 맵에 들어간 것, 남은 상자로 보인다.
@@ -89,7 +89,7 @@ gs/.venv/bin/python gs/tools/lidar_twin_check.py report <출력>
 ~/env_isaacsim/bin/python gs/tools/isaac_drive.py gs/runs/<세션> --auto     # 시험: 걸은 경로 자동 주행, 25 m 마다 캡처
 ```
 
-로봇은 물리 몸체 없이 위치만 옮기고(캐릭터 컨트롤러처럼), PhysX 질의로 충돌을 본다: 바닥은 로봇 가운데 + 네 모서리로 레이를 쏴서 가장 높은 면, 몸통은 바닥 위 0.25~0.6 m 상자를 overlap 으로 검사. 넘어지거나 튀지 않는다.
+로봇은 물리 몸체 없이 위치만 옮기고(캐릭터 컨트롤러처럼), PhysX 질의로 충돌을 본다: 바닥은 로봇 가운데 + 네 모서리로 레이를 쏴서 가장 높은 면, 몸통은 바닥 위 0.25\~0.6 m 상자를 overlap 으로 검사. 넘어지거나 튀지 않는다.
 
 걸은 경로 자동 주행 결과: 처음엔 0.1 m 에서 멈췄고, 아래 네 가지를 고친 뒤 446 m 를 따라가며 막힌 곳 1곳. 충돌 메시를 다시 만든 뒤(아래 검증) **447 m, 막힌 곳 0곳**.
 

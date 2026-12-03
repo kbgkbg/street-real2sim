@@ -38,7 +38,7 @@ python3 ~/livox_ws/relay/fake_ipad.py ~/livox_ws/captures/startup_low.pcapng   #
   (실제 라이다를 쓸 땐 `192.168.1.50`, `192.168.1.142` 로 되돌린다)
 - 실행: `python3 fake_lidar.py ~/livox_ws/captures/startup_low.pcapng --ipad-ip <IPAD_TAILSCALE_IP> --bind-ip <PC_TAILSCALE_IP>`
 - 드라이버 초기화 성공 (명령 7개가 셀룰러 너머로 왕복), 왕복 지연 28 ms
-- 터널 2083 pps / 13.4 Mbps, 유실 0%, `/livox/lidar` 9.76 Hz (도착 간격 0.02~0.21초), `/livox/imu` 199 Hz
+- 터널 2083 pps / 13.4 Mbps, 유실 0%, `/livox/lidar` 9.76 Hz (도착 간격 0.02\~0.21초), `/livox/imu` 199 Hz
 - 데이터가 PC -> 아이패드 -> PC 로 왕복해서 분당 약 200 MB. 10분 연속 테스트는 아직 안 함
 - 데몬이 hello 에 답하도록 고침 (전엔 초기화 뒤 앱에 '서버 응답 없음'이 떴음)
 

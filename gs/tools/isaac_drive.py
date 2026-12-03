@@ -5,7 +5,8 @@
 - 벽 · 차: 로봇 몸통 상자(0.62 x 0.44 x 0.5 m)를 PhysX overlap 으로 검사해서 겹치면 안 움직임 (벽을 따라 미끄러지기)
 로봇은 물리 몸체 없이 위치만 옮기는 방식(캐릭터 컨트롤러처럼)이라 넘어지거나 튀지 않는다.
 
-조작: W/S 앞뒤, A/D 회전, Shift 빠르게, C 위에서 보기, R 처음 자리. (뷰포트를 클릭해 둬야 키가 들어옴)
+조작: W/S 앞뒤, A/D 회전, Shift 빠르게, C 위에서 보기, R 처음 자리.
+카메라: I/K 각도 위아래, J/L 로봇 둘레로 돌기, U/O 가까이/멀리, V 카메라 처음대로. (뷰포트를 클릭해 둬야 키가 들어옴)
 사용: ~/env_isaacsim/bin/python isaac_drive.py <runs/<세션>> [--auto]
   --auto: 창 없이 걸은 경로를 자동으로 따라가며 1초 넘게 막힌 곳을 기록 + 25 m 마다 화면 캡처 (시험용)
   환경변수(시험용): START='x,y,yaw' 시작 자리, AUTO_FRAMES 최대 프레임, AUTO_DEBUG=1 충돌 판정 출력
@@ -132,6 +133,7 @@ def on_key(e, *a):
     if e.type == carb.input.KeyboardEventType.KEY_PRESS:
         keys.add(n)
         if n == 'C': top[0] = not top[0]
+        if n == 'V': CAM.update(pitch=0.05, dist=5.5, orbit=0.0)   # 카메라 처음대로
         if n == 'R': st.update(x=START[0], y=START[1], yaw=START[2], v=0.0, z=lowest_floor(START[0], START[1]) or st['z'])
     elif e.type == carb.input.KeyboardEventType.KEY_RELEASE:
         keys.discard(n)
@@ -141,6 +143,7 @@ if not args.auto:
     sub = inp.subscribe_to_keyboard_events(omni.appwindow.get_default_app_window().get_keyboard(), on_key)
 
 blocked = [0]
+CAM = {'pitch': 0.05, 'dist': 5.5, 'orbit': 0.0}   # 처음엔 웹 데모처럼 가장 낮은 시점
 DBG = [0]
 def step(dt, fwd, turn, fast=False):
     vmax = 4.0 if fast else 1.8
@@ -175,8 +178,14 @@ def step(dt, fwd, turn, fast=False):
     if top[0]:
         eye, at = Gf.Vec3d(st['x'], st['y'] + 0.01, st['z'] + 35), Gf.Vec3d(st['x'], st['y'], st['z'])
     else:
-        b = st['yaw'] + math.pi
-        eye = Gf.Vec3d(st['x'] + math.cos(b) * 5.2, st['y'] + math.sin(b) * 5.2, st['z'] + 2.6)
+        # 따라가는 카메라 (웹 데모와 같은 식): I/K 높이 각도, J/L 옆으로 돌기, U/O 가까이/멀리
+        if not args.auto:
+            CAM['pitch'] = min(1.4, max(0.02, CAM['pitch'] + dt * 0.8 * (('I' in keys) - ('K' in keys))))
+            CAM['orbit'] += dt * 1.2 * (('J' in keys) - ('L' in keys))
+            CAM['dist'] = min(40.0, max(2.0, CAM['dist'] * math.exp(dt * 1.2 * (('O' in keys) - ('U' in keys)))))
+        b = st['yaw'] + math.pi + CAM['orbit']
+        h, r = math.sin(CAM['pitch']) * CAM['dist'], math.cos(CAM['pitch']) * CAM['dist']
+        eye = Gf.Vec3d(st['x'] + math.cos(b) * r, st['y'] + math.sin(b) * r, st['z'] + 1.0 + h)
         at = Gf.Vec3d(st['x'], st['y'], st['z'] + 0.9)
     m = Gf.Matrix4d().SetLookAt(eye, at, Gf.Vec3d(0, 0, 1)).GetInverse()
     cam_x.Set(m)

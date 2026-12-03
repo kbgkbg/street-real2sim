@@ -38,7 +38,7 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_render_check.py 
 SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/<세션>
 ```
 
-## 결과 (2026-12-02 낮 촬영)
+## 결과 (낮 촬영)
 
 | 구역 | 학습 사진 | 검증 PSNR | 남긴 가우시안 (학습 결과 중) |
 | --- | --- | --- | --- |

@@ -151,14 +151,14 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 const clock = new THREE.Clock(), camPos = new THREE.Vector3(), look = new THREE.Vector3();
 let first = true;
-// 처음 2초 안내: 폰은 조이스틱, PC 는 키
+// 처음 4초 안내: 폰은 조이스틱, PC 는 키
 function showHint() {
   const h = $('hint');
   h.innerHTML = matchMedia('(pointer: coarse)').matches
     ? '<b>아래 조이스틱을 끌어서 움직여 보세요</b><br><small>화면을 드래그하면 시점이 돌아가요</small>'
     : '<b>W A S D 로 움직여 보세요</b><br><small>Shift 빠르게 · C 위에서 보기 · R 처음 자리<br>마우스 드래그 시점 · 휠 거리</small>';
   h.style.opacity = 1;
-  setTimeout(() => { h.style.opacity = 0; }, 2000);
+  setTimeout(() => { h.style.opacity = 0; }, 4000);
 }
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);

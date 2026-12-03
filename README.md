@@ -113,6 +113,10 @@ SLAM 궤적으로 사진마다 자세를 먼저 주고, COLMAP 으로 GPU SIFT �
 
 구역별 3DGS 프림 + 라이다 맵으로 만든 (안 보이는) 충돌 메시 + DomeLight 를 한 파일(`scene_parts.usdc`)로. 실제 라이다 레이를 트윈 안에서 같은 자리 · 같은 방향으로 다시 쏴 보니 99% 가 맞고 거리 차 중앙값 2.6 cm. 단, 충돌 메시를 같은 녹화로 만들었으니 독립 검증이 아니라 내부 일관성 확인이다 (다른 날 찍은 녹화로 다시 재면 독립 검증, [자세히](docs/ISAAC.md)).
 
+**Isaac Sim 에서 로봇 몰기** (3DGRUT 3DGS 위를 WASD 로 달리고, 안 보이는 라이다 충돌 메시에 막힌다. `gs/tools/isaac_drive.py`. 번호판은 가림)
+
+![Isaac Sim 로봇 주행](docs/img/isaac_robot.jpg)
+
 **충돌 맵 다듬기: 로봇이 걸리지 않게** (Blender 에서 충돌 메시를 손으로 정리하는 장면. 주황 = 지울 면)
 
 ![Blender 로 충돌 메시 정리](docs/img/blender_manual_erase.jpg)

@@ -91,6 +91,10 @@ SLAM=fastlio ~/livox_ws/run_field.sh
 
 ![FAST-LIO 대 GLIM](docs/img/slam_fastlio_vs_glim.jpg)
 
+**GLIM 결과** (골목 안에서 본 점구름, 색 = 높이)
+
+![GLIM 결과 점구름](docs/img/glim_map.jpg)
+
 ## 3. 3DGS 학습 (3DGRUT)
 
 ### 사진 자세 다듬기 (COLMAP SfM)

@@ -110,7 +110,7 @@ gs/.venv/bin/python gs/tools/lidar_twin_check.py report <출력>
 1. Isaac 에서 박힌 곳 확인: Stage 패널에서 `LidarCollision`(라이다 메시) · `GaussianCollision`(메운 상자 · 바닥) 눈 아이콘을 켜서 보이게, `World/Robot` 의 Translate 로 좌표를 적는다.
 2. Blender: File → Import → Stanford PLY 로 `isaac/collision.ply` (좌표 그대로, Z 위). N 패널 3D Cursor 에 좌표 → View → Align View → Center View to Cursor. Shift + ` 걷기 모드(WASD)가 편하다.
 3. 편집 모드(Tab) → 3(면) → Alt+Z(X-ray) → 옆에서 보며 B 박스 선택, 바닥은 Ctrl+B 로 빼기 → X → Faces. Alt+B 로 주변만 남기면 보기 편하다.
-4. 메시를 선택한 채 File → Export → Stanford PLY 로 `collision.ply` 에 저장 (**Selected Only 켜기**: 안 켜면 Blender 기본 큐브가 같이 나가 원점에 2 m 벽이 생긴다. apply_manual_erase.py 가 걸러내긴 함), 그리고:
+4. 메시를 선택한 채 File → Export → Stanford PLY 로 `collision.ply` 에 저장 (**Selected Only** 켜기), 그리고:
 
 ```bash
 gs/.venv/bin/python gs/tools/apply_manual_erase.py gs/runs/<세션>/isaac gs/runs/<세션>/isaac/collision.ply docs/demo

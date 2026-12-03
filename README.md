@@ -45,6 +45,7 @@
 | SfM (COLMAP) | 사진 2,741장 중 2,735장, 3D 점 595,051개, 재투영 오차 0.74 px, SLAM 자세를 중앙 5 cm · 0.58° 다듬음 |
 | SfM 번들 조정 | 직접 빌드한 CUDA Ceres(cuDSS): 사진 2,741장 20회 반복 237 s (CPU 직접 분해 2,480 s) |
 | 3DGS | 8구역 나눠 학습. 3DGRUT(3DGRT) 구역별 PSNR 21~22 dB, 같은 구역 gsplat 19 dB 대비 Isaac Sim 에서 확실히 선명 |
+| 디지털 트윈 검증 | 실제 라이다 레이 16만 개를 트윈 안에서 같은 자리 · 같은 방향으로 다시 쏨: 99% 가 맞고 거리 차 중앙값 2.6 cm, 10 cm 안 82% ([자세히](docs/ISAAC.md)) |
 | Isaac Sim 6.1 | 구역별 3DGS 프림 + 라이다 맵 충돌 메시 + DomeLight 한 파일 (`scene_parts.usdc`) |
 
 **SLAM: 같은 녹화를 FAST-LIO 와 GLIM 으로** (위에서 본 맵과 옆에서 본 높이. FAST-LIO 는 높이가 수십 m 흘러내리고 골목이 겹쳐 번지는데, GLIM 은 블록 전체가 평평하게 닫힌다)

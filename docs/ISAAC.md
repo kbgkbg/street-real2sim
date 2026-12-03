@@ -6,8 +6,8 @@
 ```
 scene_parts.usdc
 ├─ /World/Gaussians_0 … _7/gaussians   보이는 것: 3DGRUT 3DGS 구역 8개 (가우시안 1,136만 개)
-├─ /World/LidarCollision                부딪히는 것: 라이다 맵으로 만든 삼각형 메시 30만 개 (안 보이게, 충돌만)
-├─ /World/GaussianCollision             메시 빈 곳을 메운 충돌 상자 1만 4천 5백 개 + 스무딩한 바닥 높이장 (0.2 m 칸, 안 보이게)
+├─ /World/LidarCollision                부딪히는 것: 라이다 맵으로 만든 삼각형 메시 150만 개 (안 보이게, 충돌만)
+├─ /World/GaussianCollision             메시 빈 곳을 메운 충돌 상자 3천 개 + 스무딩한 바닥 높이장 (0.2 m 칸, 안 보이게)
 └─ /Environment/Sky                     DomeLight (없으면 3DGS 가 안 보임)
 ```
 
@@ -18,7 +18,7 @@ scene_parts.usdc
 | 1 | 카메라 위치 k-means 로 8구역. 구역마다 사진 + 그 구역 SfM 점으로 COLMAP 폴더를 만들고 3DGRUT(3DGRT) 학습 | `gs/tools/train_chunks_3dgrut.py` |
 | 2 | 3DGRUT 결과를 표준 3DGS USD 로 내보내기 (`export_usd --format standard --no-cameras --no-background --no-transform --up-axis z`). `--no-transform` 이라 우리 맵 좌표 그대로 | 같은 도구 |
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
-| 4 | 충돌 메시: GLIM 맵 점구름(5 cm 복셀) → Poisson 표면 → 점에서 15 cm 넘게 떨어진 면 제거 → 30만 삼각형으로 줄임 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/export_isaac.py` |
+| 4 | 충돌 메시: GLIM 전체 맵(4 cm 복셀)에서 들고 걸은 사람 몸 제거 → 법선을 본 라이다 쪽으로 → Poisson depth 11 → 점에서 12 cm 넘게 떨어진 면 제거 → 150만 삼각형 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/build_collision_mesh.py` (처음엔 `export_isaac.py`) |
 | 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
 | 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
@@ -53,6 +53,33 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/
 - 같은 구역 3 을 gsplat 으로 학습하면 19.24 dB. 3DGRUT 는 Isaac Sim 과 같은 레이 트레이싱으로 학습해서 Isaac Sim 렌더가 확실히 선명하다 ([비교 그림](img/gsplat_vs_3dgrut.jpg)).
 - 메시와 3DGS 가 맞는지: 3DGS 렌더 위에 라이다 맵 점을 같은 카메라로 투영해 봤을 때 평균 어긋남 1 cm 미만 (한쪽으로 밀린 것 없음).
 
+## 디지털 트윈 검증: 실제 라이다 vs 트윈 안의 가상 라이다
+
+실제 녹화에서 스캔 40개(경로 전체에 고르게, 스캔당 4,000 레이)를 골라, 레이마다 그 순간의 센서 위치(GLIM 궤적)에서 같은 방향으로
+트윈의 충돌 기하에 PhysX 레이를 쏴서 가상 거리와 실제 거리를 비교했다 (`gs/tools/lidar_twin_check.py`).
+"로봇이 그 자리에서 트윈 안의 라이다로 본 세상이 실제와 얼마나 같은가"를 레이 하나하나로 잰 것.
+
+![실제 vs 가상 라이다](img/twin_check.png)
+
+| | 처음 메시 (줄인 맵 50만 점, 30만 삼각형) | 다시 만든 메시 (전체 맵, 150만 삼각형) |
+| --- | --- | --- |
+| 트윈에서 맞은 레이 | 87.8% | **99.1%** |
+| 거리 차 중앙값 | 5.3 cm | **2.6 cm** |
+| 10 cm 안 | 69.7% | **82.5%** |
+| 빈 곳을 메운 상자 | 14,487 칸 | 3,072 칸 |
+| 바닥 (0.3 m 아래) 중앙값 | 4.6 cm | 2.0 cm |
+| 로봇 높이 (0.3~2 m) 중앙값 | 41 cm | 5.8 cm |
+
+- 첫 검증에서 라이다 메시 자체는 중앙값 4 cm 로 정확했는데, 메시가 성겨서 생긴 빈 곳을 메운 0.2 m 상자가 76 cm 로 크게 틀렸다 → 메시를 다시 만듦 (`build_collision_mesh.py`): 전체 맵에서 들고 걸은 사람 몸을 먼저 지우고, 법선을 '그 점을 본 라이다 위치' 쪽으로 (예전엔 50 m 하늘 쪽이라 벽 법선이 엉망), Poisson depth 11.
+- 남은 오차: 레이의 약 7% 는 트윈이 실제보다 먼저 막는다 (주로 로봇 높이 1 m 안팎). 녹화 중 움직인 차 · 사람이 다른 바퀴에서 맵에 들어간 것, 남은 상자로 보인다.
+- 주의: 메시를 같은 녹화로 만들었으니 독립 검증은 아니고, '트윈이 측정을 얼마나 잘 재현하나'다. 다른 날 다시 찍은 녹화로 `rays` 를 만들면 독립 검증이 된다.
+
+```bash
+python3 gs/tools/lidar_twin_check.py rays <녹화> gs/data/<세션>/glim_bag.npz <출력>          # source env.sh 후
+~/env_isaacsim/bin/python gs/tools/lidar_twin_check.py cast gs/runs/<세션>/isaac <출력>
+gs/.venv/bin/python gs/tools/lidar_twin_check.py report <출력>
+```
+
 ## 로봇 몰기
 
 ```bash
@@ -62,7 +89,7 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/
 
 로봇은 물리 몸체 없이 위치만 옮기고(캐릭터 컨트롤러처럼), PhysX 질의로 충돌을 본다: 바닥은 로봇 가운데 + 네 모서리로 레이를 쏴서 가장 높은 면, 몸통은 바닥 위 0.25~0.6 m 상자를 overlap 으로 검사. 넘어지거나 튀지 않는다.
 
-걸은 경로 자동 주행 결과: 처음엔 0.1 m 에서 멈췄고, 아래 네 가지를 고친 뒤 446 m 를 따라가며 막힌 곳 1곳 (벽 바로 옆 좁은 곳).
+걸은 경로 자동 주행 결과: 처음엔 0.1 m 에서 멈췄고, 아래 네 가지를 고친 뒤 446 m 를 따라가며 막힌 곳 1곳. 충돌 메시를 다시 만든 뒤(아래 검증) **447 m, 막힌 곳 0곳**.
 
 ![Isaac Sim 로봇 주행](img/isaac_drive.jpg)
 

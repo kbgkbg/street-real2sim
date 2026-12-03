@@ -7,7 +7,7 @@
 scene_parts.usdc
 ├─ /World/Gaussians_0 … _7/gaussians   보이는 것: 3DGRUT 3DGS 구역 8개 (가우시안 1,136만 개)
 ├─ /World/LidarCollision                부딪히는 것: 라이다 맵으로 만든 삼각형 메시 30만 개 (안 보이게, 충돌만)
-├─ /World/GaussianCollision             메시 빈 곳을 메운 충돌 상자 1만 4천 개 (0.2 m 칸, 안 보이게)
+├─ /World/GaussianCollision             메시 빈 곳을 메운 충돌 상자 1만 4천 5백 개 + 스무딩한 바닥 높이장 (0.2 m 칸, 안 보이게)
 └─ /Environment/Sky                     DomeLight (없으면 3DGS 가 안 보임)
 ```
 
@@ -19,9 +19,11 @@ scene_parts.usdc
 | 2 | 3DGRUT 결과를 표준 3DGS USD 로 내보내기 (`export_usd --format standard --no-cameras --no-background --no-transform --up-axis z`). `--no-transform` 이라 우리 맵 좌표 그대로 | 같은 도구 |
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
 | 4 | 충돌 메시: GLIM 맵 점구름(5 cm 복셀) → Poisson 표면 → 점에서 15 cm 넘게 떨어진 면 제거 → 30만 삼각형으로 줄임 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/export_isaac.py` |
+| 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
 | 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
 | 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
+| 8 | 로봇 몰기: WASD 로 바퀴 로봇을 몰면 충돌 메시에 막힌다. `--auto` 는 걸은 경로를 자동으로 따라가며 막히는 곳을 센다 | `gs/tools/isaac_drive.py` |
 | 7 | Isaac Sim 창으로 열기: 3DGS 그리기 켜기, 장면 선택 안 되게, DLSS 성능 모드, 사진 위치에 카메라 | `gs/tools/isaac_open.py` |
 
 한 번에: `python3 gs/tools/pipeline.py <녹화> <아이패드 세션> --from train` (8 train, 9 isaac 단계).
@@ -50,6 +52,26 @@ SCENE=scene_parts.usdc ~/env_isaacsim/bin/python gs/tools/isaac_open.py gs/runs/
 - 구역당 학습 약 35분 (원본 해상도, 30,000회). 8구역 약 4시간 40분.
 - 같은 구역 3 을 gsplat 으로 학습하면 19.24 dB. 3DGRUT 는 Isaac Sim 과 같은 레이 트레이싱으로 학습해서 Isaac Sim 렌더가 확실히 선명하다 ([비교 그림](img/gsplat_vs_3dgrut.jpg)).
 - 메시와 3DGS 가 맞는지: 3DGS 렌더 위에 라이다 맵 점을 같은 카메라로 투영해 봤을 때 평균 어긋남 1 cm 미만 (한쪽으로 밀린 것 없음).
+
+## 로봇 몰기
+
+```bash
+~/env_isaacsim/bin/python gs/tools/isaac_drive.py gs/runs/<세션>            # 창: W/S 앞뒤, A/D 회전, Shift 빠르게, C 위에서, R 처음 자리
+~/env_isaacsim/bin/python gs/tools/isaac_drive.py gs/runs/<세션> --auto     # 시험: 걸은 경로 자동 주행, 25 m 마다 캡처
+```
+
+로봇은 물리 몸체 없이 위치만 옮기고(캐릭터 컨트롤러처럼), PhysX 질의로 충돌을 본다: 바닥은 로봇 가운데 + 네 모서리로 레이를 쏴서 가장 높은 면, 몸통은 바닥 위 0.25~0.6 m 상자를 overlap 으로 검사. 넘어지거나 튀지 않는다.
+
+걸은 경로 자동 주행 결과: 처음엔 0.1 m 에서 멈췄고, 아래 네 가지를 고친 뒤 446 m 를 따라가며 막힌 곳 1곳 (벽 바로 옆 좁은 곳).
+
+![Isaac Sim 로봇 주행](img/isaac_drive.jpg)
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 출발 2.8 m 앞에서 멈춤 | 라이다 메시에 걸은 길 바닥이 없음 (들고 걸은 사람 발밑은 라이다가 바닥을 거의 못 봄) | 웹 데모의 스무딩한 바닥 격자를 충돌 바닥(높이장)으로 깜 |
+| 출발점 근처 좁은 길에서 8곳 막힘 | 들고 걸은 사람 몸이 찍혀 걸은 길 위에 벽 같은 면 | `clear_walked_path.py` 로 1,122 삼각형 지움 |
+| 평평한 곳에서 막힘 | 바닥 두 겹(라이다 바닥 + 스무딩 바닥, 약 10 cm 차) 중 낮은 쪽에 맞춘 몸통이 옆의 높은 바닥에 걸림 | 네 모서리 중 가장 높은 바닥 + 몸통을 바닥 위 25 cm 부터 |
+| 간판 · 차양 밑에서 막힘 | 바닥 레이를 1.5 m 위에서 쏴서 1.4 m 높이 간판을 바닥으로 읽음 | 턱 한계 바로 위(0.45 m)에서 쏨, 시작 바닥은 가장 아래 면 |
 
 ## 막혔던 것
 

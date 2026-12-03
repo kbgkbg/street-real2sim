@@ -117,7 +117,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { const c = arrows[e.code] || e.code; keys.delete(c); keyEl[c]?.classList.remove('on'); });
 addEventListener('blur', () => { keys.clear(); for (const s of $('keys').children) s.classList.remove('on'); });
 
-const cam = { orbit: 0, pitch: 0.3, dist: 5.5, top: false };
+const cam = { orbit: 0, pitch: 0.05, dist: 5.5, top: false };   // 처음부터 가장 낮은 시점 (바닥 얼룩이 덜 보임)
 let drag = null;
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });

@@ -20,8 +20,8 @@ scene_parts.usdc
 | 3 | 구역 경계를 8 m 겹쳐 학습했으니, 자기 구역(가장 가까운 구역 중심)에 있는 가우시안만 + 투명도 0.05 초과만 남겨 `part_<k>.usdc` | 같은 도구 (Isaac Sim python 으로 실행) |
 | 4 | 충돌 메시: GLIM 전체 맵(4 cm 복셀)에서 들고 걸은 사람 몸 제거 → 법선을 본 라이다 쪽으로 → Poisson depth 11 → 점에서 12 cm 넘게 떨어진 면 제거 → 150만 삼각형 → `PhysicsCollisionAPI` + `PhysicsMeshCollisionAPI`(approximation none), 안 보이게 | `gs/tools/build_collision_mesh.py` (처음엔 `export_isaac.py`) |
 | 4a | 라이다 메시에서 들고 걸은 사람 지우기: 걸은 길 0.5 m 안, 바닥보다 위 삼각형 제거 | `gs/tools/clear_walked_path.py` |
-| 4c | 유령 지우기: 실제 라이다 레이로 맵의 10 cm 칸마다 '맞음 / 뚫고 지나감'을 30초 단위로 세어, 잠깐만 맞고 다른 시간대엔 뚫린 칸(떠난 차 · 지나간 사람)의 점을 지움(2.1%). 남은 것 중 도로 위인데 3DGS 에 아무것도 안 보이는 칸(970칸)의 로봇 높이 삼각형(6,430개)도 지움 | `gs/tools/remove_dynamic.py`, `build_web_demo.py --ghost-out`, `clear_walked_path.py ... ghost.npz` |
 | 4b | 메시 빈 곳 메우기: 웹 데모 충돌 격자(라이다 + 3DGS 로 판단한 장애물)와 비교해 메시에 로봇 높이(0.3~1.5 m) 면이 없는 칸에 상자 | `gs/tools/collision_gaps.py`, `isaac_fill_collision.py` |
+| 4c | 유령 지우기: 실제 라이다 레이로 맵의 10 cm 칸마다 '맞음 / 뚫고 지나감'을 30초 단위로 세어, 잠깐만 맞고 다른 시간대엔 뚫린 칸(떠난 차 · 지나간 사람)의 점을 지움(2.1%). 남은 것 중 도로 위인데 3DGS 에 아무것도 안 보이는 칸(970칸)의 로봇 높이 삼각형(6,430개)도 지움 | `gs/tools/remove_dynamic.py`, `build_web_demo.py --ghost-out`, `clear_walked_path.py ... ghost.npz` |
 | 5 | 구역 USD 마다 프림 경로를 `/World/Gaussians_<k>` 로 바꿔 복사 + 충돌 메시 + DomeLight → 한 파일로 합치기(flatten) | `gs/tools/isaac_scene.py` |
 | 6 | 학습에 쓴 사진과 같은 자리 · 같은 렌즈로 렌더해 사진과 나란히 비교 | `gs/tools/isaac_render_check.py` |
 | 8 | 로봇 몰기: WASD 로 바퀴 로봇을 몰면 충돌 메시에 막힌다. `--auto` 는 걸은 경로를 자동으로 따라가며 막히는 곳을 센다 | `gs/tools/isaac_drive.py` |

@@ -145,6 +145,8 @@ DBG = [0]
 def step(dt, fwd, turn, fast=False):
     vmax = 4.0 if fast else 1.8
     st['v'] += (fwd * vmax - st['v']) * min(1, dt * 4)
+    if fwd < -0.1:                                     # 후진할 땐 핸들 방향을 뒤집어서 S+D = 오른쪽 뒤로 (자동차처럼)
+        turn = -turn
     st['w'] += (turn * 1.7 - st['w']) * min(1, dt * 8)
     st['yaw'] += st['w'] * dt
     for nx, ny in ((st['x'] + math.cos(st['yaw']) * st['v'] * dt, st['y'] + math.sin(st['yaw']) * st['v'] * dt),):

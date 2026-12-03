@@ -151,7 +151,8 @@ renderer.setAnimationLoop(() => {
   const turn = Math.max(-1, Math.min(1, (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0) - joy.x));
   const vmax = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1.8;
   st.v += (fwd * vmax - st.v) * Math.min(1, dt * 4);
-  st.w += (turn * 1.7 - st.w) * Math.min(1, dt * 8);
+  const steer = fwd < -0.1 ? -turn : turn;      // 후진할 땐 핸들 방향을 뒤집어서 S+D = 오른쪽 뒤로 (자동차처럼)
+  st.w += (steer * 1.7 - st.w) * Math.min(1, dt * 8);
   st.yaw += st.w * dt;
   const nx = st.x + Math.cos(st.yaw) * st.v * dt, ny = st.y + Math.sin(st.yaw) * st.v * dt;
   if (canGo(nx, ny)) { st.x = nx; st.y = ny; }

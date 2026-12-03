@@ -133,7 +133,7 @@ def on_key(e, *a):
     if e.type == carb.input.KeyboardEventType.KEY_PRESS:
         keys.add(n)
         if n == 'C': top[0] = not top[0]
-        if n == 'V': CAM.update(pitch=0.05, dist=5.5, orbit=0.0)   # 카메라 처음대로
+        if n == 'V': CAM.update(CAM0)   # 카메라 처음대로
         if n == 'R': st.update(x=START[0], y=START[1], yaw=START[2], v=0.0, z=lowest_floor(START[0], START[1]) or st['z'])
     elif e.type == carb.input.KeyboardEventType.KEY_RELEASE:
         keys.discard(n)
@@ -143,7 +143,8 @@ if not args.auto:
     sub = inp.subscribe_to_keyboard_events(omni.appwindow.get_default_app_window().get_keyboard(), on_key)
 
 blocked = [0]
-CAM = {'pitch': 0.05, 'dist': 5.5, 'orbit': 0.0}   # 처음엔 웹 데모처럼 가장 낮은 시점
+CAM0 = {'pitch': 0.08, 'dist': 9.0, 'orbit': 0.0}   # 처음 시점: 낮게, 로봇 뒤 9 m (풍경이 넓게)
+CAM = dict(CAM0)
 DBG = [0]
 def step(dt, fwd, turn, fast=False):
     vmax = 4.0 if fast else 1.8

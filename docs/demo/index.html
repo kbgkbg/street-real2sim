@@ -19,6 +19,10 @@
     background: rgba(255,255,255,.35); display: none; touch-action: none; }
   #stick div { position: absolute; left: 32px; top: 32px; width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.9); }
   @media (pointer: coarse) { #stick { display: block; } #keys { display: none; } }
+  #hint { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 16px 22px; border-radius: 14px;
+    background: rgba(20,24,28,.62); color: #fff; text-align: center; line-height: 1.7; font-size: 15px; pointer-events: none;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; transition: opacity .5s; white-space: nowrap; }
+  #hint b { font-size: 17px; } #hint small { opacity: .8; font-size: 13px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -32,6 +36,7 @@
 <div id="bar"></div>
 <div id="keys"><span style="grid-area:w">W</span><span style="grid-area:a">A</span><span style="grid-area:s">S</span><span style="grid-area:d">D</span></div>
 <div id="stick"><div></div></div>
+<div id="hint"></div>
 <script type="module">
 import * as THREE from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
@@ -64,6 +69,7 @@ const order = [...meta.splats].sort((a, b) =>
     m.rotation.x = -Math.PI / 2;            // z-위 -> y-위
     scene.add(m);
     await m.initialized;
+    if (i === 0) showHint();               // 가까운 구역이 보이면 안내
     $('bar').style.width = ((i + 1) / order.length * 100) + '%';
   }
   $('bar').style.opacity = 0;
@@ -145,6 +151,15 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 
 const clock = new THREE.Clock(), camPos = new THREE.Vector3(), look = new THREE.Vector3();
 let first = true;
+// 처음 2초 안내: 폰은 조이스틱, PC 는 키
+function showHint() {
+  const h = $('hint');
+  h.innerHTML = matchMedia('(pointer: coarse)').matches
+    ? '<b>아래 조이스틱을 끌어서 움직여 보세요</b><br><small>화면을 드래그하면 시점이 돌아가요</small>'
+    : '<b>W A S D 로 움직여 보세요</b><br><small>Shift 빠르게 · C 위에서 보기 · R 처음 자리<br>마우스 드래그 시점 · 휠 거리</small>';
+  h.style.opacity = 1;
+  setTimeout(() => { h.style.opacity = 0; }, 2000);
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const fwd = Math.max(-1, Math.min(1, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0) + joy.y));

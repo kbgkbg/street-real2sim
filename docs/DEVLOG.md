@@ -10,7 +10,7 @@
 
 ## 1. 워크스테이션 기본 설정
 
-- ROS 2 Jazzy + Livox-SDK2 + livox_ros_driver2 + FAST-LIO2 를 Mid-360 직결로 띄움.
+- ROS 2 Jazzy + Livox-SDK2 + livox_ros_driver2 + FAST-LIO2 를 Mid-360s 직결로 띄움.
 - FAST-LIO 는 C++17 로 빌드해야 Jazzy 에서 컴파일됨, 실내용으로 복셀 0.5 → 0.2 m (`patches/`).
 - `tools/livox_mode.cpp`: SDK 로 라이다 잠자기/깨우기 (배터리 아끼기).
 
@@ -157,7 +157,7 @@
   | 수평 | 2.5 cm | 4.5 cm | 7.3 cm |
   | 각도 | 0.22° | 0.40° | 0.89° |
 
-- 차들이 두 겹으로 번지던 맵이 깨끗해짐. GLIM 은 아이패드 IMU 가 아니라 Mid-360 내장 IMU 만 씀.
+- 차들이 두 겹으로 번지던 맵이 깨끗해짐. GLIM 은 아이패드 IMU 가 아니라 Mid-360s 내장 IMU 만 씀.
 - 이건 두 바퀴끼리의 **일관성**이지 절대 정확도는 아님 (전체가 0.5% 크거나 휘어도 두 바퀴가 같이 그러면 안 잡힘) → 위성사진 · GPS 비교가 필요 (12번).
 - 입력 변환 `tools/livox_to_pc2.py`: Livox CustomMsg → 점마다 `time` 이 있는 PointCloud2. IMU 정렬·중복 제거.
 
